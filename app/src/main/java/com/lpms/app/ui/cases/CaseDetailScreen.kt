@@ -1,0 +1,970 @@
+package com.lpms.app.ui.cases
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.EventAvailable
+import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
+import com.example.ui.theme.AppTheme
+import com.example.ui.theme.CardCornerShape
+import com.example.ui.theme.PillShape
+import com.lpms.app.data.DiaryDate
+import com.lpms.app.data.HearingEntity
+import com.lpms.app.ui.diary.DiaryCalendarDialog
+import com.lpms.app.util.ContactActions
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CaseDetailScreen(
+    caseId: Long,
+    caseViewModel: CaseViewModel,
+    onNavigateBack: () -> Unit,
+    onOpenClientDetail: (Long) -> Unit,
+    onOpenDiaryDate: (String) -> Unit,
+    isDrawerOpen: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    BackHandler(enabled = !isDrawerOpen, onBack = onNavigateBack)
+
+    val context = LocalContext.current
+    val moduleColors = AppTheme.moduleColors
+    val tealColors = moduleColors.caseFiles
+    val clientColors = moduleColors.clients
+    val activeStatus = moduleColors.statusActive
+    val disposedStatus = moduleColors.statusDisposed
+    val destructiveColors = moduleColors.destructive
+
+    val detailFlow = remember(caseId) { caseViewModel.observeCaseDetail(caseId) }
+    val detail by detailFlow.collectAsStateWithLifecycle(initialValue = null)
+    val clients by caseViewModel.allClients.collectAsStateWithLifecycle()
+    val datesWithCases by caseViewModel.datesWithCases.collectAsStateWithLifecycle()
+
+    var showEditSheet by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    var showAddHearingDialog by remember { mutableStateOf(false) }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = detail?.caseEntity?.caseNumber?.ifBlank {
+                            stringResource(R.string.case_detail_title)
+                        } ?: stringResource(R.string.case_detail_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                navigationIcon = {
+                    IconButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("back_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.cd_navigate_back),
+                        )
+                    }
+                },
+                actions = {
+                    if (detail != null) {
+                        IconButton(
+                            onClick = { showEditSheet = true },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("case_detail_edit"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = stringResource(R.string.action_edit),
+                            )
+                        }
+                        IconButton(
+                            onClick = { showDeleteDialog = true },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("case_detail_delete"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = stringResource(R.string.action_delete),
+                                tint = destructiveColors.content,
+                            )
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    scrolledContainerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                    actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
+            )
+        },
+    ) { innerPadding ->
+        val current = detail
+        if (current == null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.case_empty_title),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            return@Scaffold
+        }
+
+        val c = current.caseEntity
+        val client = current.client
+        val nextHearing = current.nextHearing
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 680.dp),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                // Highlighted Next Hearing banner
+                if (nextHearing != null) {
+                    item(key = "next_hearing_highlight") {
+                        Card(
+                            onClick = { onOpenDiaryDate(nextHearing.date) },
+                            shape = CardCornerShape,
+                            colors = CardDefaults.cardColors(
+                                containerColor = tealColors.container,
+                            ),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                            border = BorderStroke(1.dp, tealColors.content.copy(alpha = 0.30f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("case_next_hearing_banner"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(tealColors.content),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.EventAvailable,
+                                        contentDescription = null,
+                                        tint = tealColors.onAccent,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.case_next_hearing).uppercase(),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = tealColors.content,
+                                    )
+                                    Text(
+                                        text = DiaryDate.formatFullDate(nextHearing.date),
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    if (nextHearing.purpose.isNotBlank()) {
+                                        Text(
+                                            text = nextHearing.purpose,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = stringResource(R.string.case_tap_to_open_diary),
+                                    tint = tealColors.content,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Case details card
+                item(key = "case_details_card") {
+                    Card(
+                        shape = CardCornerShape,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(20.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = c.caseNumber.ifBlank { "Untitled Case" },
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+
+                                Surface(
+                                    shape = PillShape,
+                                    color = if (c.isDisposed) disposedStatus.container else activeStatus.container,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (c.isDisposed) disposedStatus.border else activeStatus.border,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = c.status,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (c.isDisposed) disposedStatus.content else activeStatus.content,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+
+                            if (c.displayParties.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = c.displayParties,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            CaseMetaRow(stringResource(R.string.case_court_label), c.court)
+                            CaseMetaRow(stringResource(R.string.case_type_label), c.caseType)
+                            CaseMetaRow(stringResource(R.string.case_our_side_label), c.ourSide)
+                            CaseMetaRow(stringResource(R.string.case_stage_label), c.currentStage)
+                            c.filingDate?.let {
+                                CaseMetaRow(
+                                    stringResource(R.string.case_filing_date_label),
+                                    DiaryDate.formatFullDate(it),
+                                )
+                            }
+                            if (c.isDisposed && c.disposalDate != null) {
+                                CaseMetaRow(
+                                    stringResource(R.string.case_disposal_date_label),
+                                    DiaryDate.formatFullDate(c.disposalDate),
+                                )
+                            }
+                            CaseMetaRow(stringResource(R.string.case_notes_label), c.notes)
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = { showEditSheet = true },
+                                    shape = PillShape,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("case_detail_edit_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(stringResource(R.string.action_edit))
+                                }
+
+                                if (!c.isDisposed) {
+                                    OutlinedButton(
+                                        onClick = { caseViewModel.markCaseDisposed(c.id) },
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            contentColor = destructiveColors.content,
+                                        ),
+                                        border = BorderStroke(1.dp, destructiveColors.border),
+                                        shape = PillShape,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("case_detail_mark_disposed"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Gavel,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(stringResource(R.string.diary_mark_disposed))
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = { caseViewModel.reopenCase(c.id) },
+                                        shape = PillShape,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = tealColors.content,
+                                            contentColor = tealColors.onAccent,
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("case_detail_reopen"),
+                                    ) {
+                                        Text(stringResource(R.string.diary_reopen_case))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Client Section Card
+                item(key = "case_client_card") {
+                    Card(
+                        onClick = {
+                            if (client != null) {
+                                onOpenClientDetail(client.id)
+                            } else {
+                                showEditSheet = true
+                            }
+                        },
+                        shape = CardCornerShape,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("case_detail_client_card"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(clientColors.container),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Person,
+                                    contentDescription = null,
+                                    tint = clientColors.content,
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.case_client_section),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (client != null) {
+                                    Text(
+                                        text = client.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    if (client.phone.isNotBlank()) {
+                                        Text(
+                                            text = client.phone,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = stringResource(R.string.case_no_client_hint),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+
+                            val clientPhone = client?.phone?.ifBlank { client.alternatePhone }.orEmpty()
+                            if (clientPhone.isNotBlank()) {
+                                IconButton(
+                                    onClick = { ContactActions.dialPhone(context, clientPhone) },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("case_detail_call_client"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Call,
+                                        contentDescription = stringResource(R.string.client_call),
+                                        tint = clientColors.content,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Hearing History header + Add Hearing button
+                item(key = "hearing_history_header") {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "${stringResource(R.string.case_hearing_history)} (${current.hearings.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+
+                        if (!c.isDisposed) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Button(
+                                onClick = { showAddHearingDialog = true },
+                                shape = PillShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = tealColors.content,
+                                    contentColor = tealColors.onAccent,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("case_add_hearing_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(R.string.case_add_hearing))
+                            }
+                        }
+                    }
+                }
+
+                if (current.hearings.isEmpty()) {
+                    item(key = "no_hearings") {
+                        Surface(
+                            shape = CardCornerShape,
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.case_no_hearings),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(18.dp),
+                            )
+                        }
+                    }
+                } else {
+                    val hearingsList = current.hearings
+                    items(
+                        count = hearingsList.size,
+                        key = { idx -> hearingsList[idx].id },
+                    ) { index ->
+                        HearingTimelineCard(
+                            hearing = hearingsList[index],
+                            isLast = index == hearingsList.lastIndex,
+                            onClick = { onOpenDiaryDate(hearingsList[index].date) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showEditSheet && detail != null) {
+        val editingCase = detail!!.caseEntity
+        AddEditCaseSheet(
+            editingCase = editingCase,
+            initialNextHearingDate = detail!!.editableNextHearingDate,
+            clients = clients,
+            datesWithCases = datesWithCases,
+            accentColors = tealColors,
+            onQuickCreateClient = caseViewModel::quickCreateClient,
+            onSave = { clientId, caseNo, court, caseType, petitioner, respondent, ourSide, filingDate, nextHearingDate, stage, status, disposalDate, notes, syncNextHearing ->
+                caseViewModel.saveCase(
+                    id = editingCase.id,
+                    clientId = clientId,
+                    caseNumber = caseNo,
+                    court = court,
+                    caseType = caseType,
+                    petitioner = petitioner,
+                    respondent = respondent,
+                    ourSide = ourSide,
+                    filingDate = filingDate,
+                    nextHearingDate = nextHearingDate,
+                    currentStage = stage,
+                    status = status,
+                    disposalDate = disposalDate,
+                    notes = notes,
+                    syncNextHearingDate = syncNextHearing,
+                )
+            },
+            onDismiss = { showEditSheet = false },
+        )
+    }
+
+    if (showDeleteDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            shape = CardCornerShape,
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(stringResource(R.string.case_delete_title)) },
+            text = { Text(stringResource(R.string.case_delete_all_hearings_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteDialog = false
+                        caseViewModel.deleteCase(caseId = caseId, onDeleted = onNavigateBack)
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = destructiveColors.content),
+                    modifier = Modifier.testTag("confirm_delete_case"),
+                ) {
+                    Text(stringResource(R.string.action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteDialog = false }) {
+                    Text(stringResource(R.string.diary_cancel))
+                }
+            },
+        )
+    }
+
+    if (showAddHearingDialog) {
+        AddHearingDialog(
+            datesWithCases = datesWithCases,
+            onSave = { date, stage, proceedings, nextDate ->
+                caseViewModel.addHearing(
+                    caseId = caseId,
+                    date = date,
+                    stage = stage,
+                    proceedings = proceedings,
+                    nextDate = nextDate,
+                )
+                showAddHearingDialog = false
+            },
+            onDismiss = { showAddHearingDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun CaseMetaRow(label: String, value: String) {
+    if (value.isBlank()) return
+    Column(modifier = Modifier.padding(bottom = 10.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun HearingTimelineCard(
+    hearing: HearingEntity,
+    isLast: Boolean,
+    onClick: () -> Unit,
+) {
+    val moduleColors = AppTheme.moduleColors
+    val tealColors = moduleColors.caseFiles
+    val disposedStatus = moduleColors.statusDisposed
+
+    val isFiled = hearing.purpose.equals(com.lpms.app.data.HearingStage.FILED, ignoreCase = true)
+    val isDisposed = hearing.purpose.equals(com.lpms.app.data.HearingStage.DISPOSED, ignoreCase = true)
+    val dotColor = when {
+        isDisposed -> disposedStatus.content
+        isFiled -> tealColors.content
+        else -> tealColors.content.copy(alpha = 0.85f)
+    }
+
+    Card(
+        onClick = onClick,
+        shape = CardCornerShape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isDisposed) disposedStatus.border else MaterialTheme.colorScheme.outline,
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("hearing_history_item_${hearing.id}"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(top = 4.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(if (isFiled || isDisposed) 12.dp else 10.dp)
+                        .clip(CircleShape)
+                        .background(dotColor),
+                )
+                if (!isLast) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(2.dp)
+                            .height(28.dp)
+                            .background(MaterialTheme.colorScheme.outline),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = DiaryDate.formatFullDate(hearing.date),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (isDisposed) disposedStatus.content else tealColors.content,
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = stringResource(R.string.case_tap_to_open_diary),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+                val stageText = hearing.purpose.ifBlank { stringResource(R.string.case_hearing_scheduled) }
+                if (isFiled || isDisposed) {
+                    Surface(
+                        shape = PillShape,
+                        color = if (isDisposed) disposedStatus.container else tealColors.container,
+                        border = if (isDisposed) BorderStroke(1.dp, disposedStatus.border) else null,
+                    ) {
+                        Text(
+                            text = stageText,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (isDisposed) disposedStatus.content else tealColors.content,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "${stringResource(R.string.case_hearing_stage_label)}: $stageText",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+
+                if (hearing.proceedings.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = hearing.proceedings,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                if (!hearing.nextDate.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        shape = PillShape,
+                        color = tealColors.container,
+                    ) {
+                        Text(
+                            text = "${stringResource(R.string.diary_col_next_date)}: ${DiaryDate.formatTableDate(hearing.nextDate)}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = tealColors.content,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private enum class HearingDialogDateTarget {
+    HEARING_DATE,
+    NEXT_DATE,
+}
+
+@Composable
+private fun AddHearingDialog(
+    datesWithCases: Set<String>,
+    onSave: (date: String, stage: String, proceedings: String, nextDate: String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val tealColors = AppTheme.moduleColors.caseFiles
+    var hearingDate by remember { mutableStateOf(DiaryDate.today()) }
+    var stage by remember { mutableStateOf("") }
+    var proceedings by remember { mutableStateOf("") }
+    var nextDate by remember { mutableStateOf<String?>(null) }
+    var activePicker by remember { mutableStateOf<HearingDialogDateTarget?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = CardCornerShape,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(stringResource(R.string.case_add_hearing)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { activePicker = HearingDialogDateTarget.HEARING_DATE },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Event,
+                            contentDescription = null,
+                            tint = tealColors.content,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.case_hearing_date_label),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = DiaryDate.formatFullDate(hearingDate),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = tealColors.content,
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = stage,
+                    onValueChange = { stage = it },
+                    label = { Text(stringResource(R.string.case_hearing_stage_label)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedTextField(
+                    value = proceedings,
+                    onValueChange = { proceedings = it },
+                    label = { Text(stringResource(R.string.case_hearing_proceedings_label)) },
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { activePicker = HearingDialogDateTarget.NEXT_DATE },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Event,
+                            contentDescription = null,
+                            tint = tealColors.content,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.diary_col_next_date),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = nextDate?.let { DiaryDate.formatFullDate(it) }
+                                    ?: stringResource(R.string.action_select_date),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (nextDate != null) {
+                                    tealColors.content
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                        if (nextDate != null) {
+                            IconButton(onClick = { nextDate = null }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.diary_clear_date),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(hearingDate, stage, proceedings, nextDate) },
+                shape = PillShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = tealColors.content,
+                    contentColor = tealColors.onAccent,
+                ),
+                modifier = Modifier.testTag("add_hearing_save"),
+            ) {
+                Text(stringResource(R.string.action_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.diary_cancel))
+            }
+        },
+    )
+
+    activePicker?.let { target ->
+        val selected = if (target == HearingDialogDateTarget.HEARING_DATE) hearingDate else nextDate
+        DiaryCalendarDialog(
+            title = stringResource(
+                if (target == HearingDialogDateTarget.HEARING_DATE) {
+                    R.string.case_hearing_date_label
+                } else {
+                    R.string.diary_select_next_date
+                }
+            ),
+            selectedDate = selected,
+            initialMonthDate = selected ?: DiaryDate.addDays(hearingDate, 1),
+            datesWithCases = datesWithCases,
+            showTodayShortcut = target == HearingDialogDateTarget.HEARING_DATE,
+            showClearAction = target == HearingDialogDateTarget.NEXT_DATE && nextDate != null,
+            accentColors = tealColors,
+            onDateSelected = { picked ->
+                if (target == HearingDialogDateTarget.HEARING_DATE) {
+                    hearingDate = picked
+                } else {
+                    nextDate = picked
+                }
+                activePicker = null
+            },
+            onClearDate = {
+                nextDate = null
+                activePicker = null
+            },
+            onDismiss = { activePicker = null },
+        )
+    }
+}

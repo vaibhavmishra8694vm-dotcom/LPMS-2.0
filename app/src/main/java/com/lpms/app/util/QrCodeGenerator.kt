@@ -1,0 +1,345 @@
+package com.lpms.app.util
+
+import com.lpms.app.data.AdvocateProfileEntity
+
+data class QrMatrix(
+    val size: Int,
+    val modules: BooleanArray,
+) {
+    fun get(row: Int, col: Int): Boolean = modules[row * size + col]
+}
+
+object QrCodeGenerator {
+
+    fun buildVCard(profile: AdvocateProfileEntity): String {
+        val sb = StringBuilder()
+        sb.append("BEGIN:VCARD\nVERSION:3.0\n")
+        val fn = profile.formattedAdvocateName.ifBlank { "Advocate" }
+        sb.append("FN:").append(fn).append('\n')
+        if (profile.designation.isNotBlank()) {
+            sb.append("TITLE:").append(profile.designation.trim()).append('\n')
+        }
+        if (profile.mobile.isNotBlank()) {
+            sb.append("TEL;TYPE=CELL:").append(profile.mobile.trim()).append('\n')
+        }
+        if (profile.email.isNotBlank()) {
+            sb.append("EMAIL:").append(profile.email.trim()).append('\n')
+        }
+        if (profile.officeAddress.isNotBlank()) {
+            val cleanAddr = profile.officeAddress.trim().replace("\n", ", ")
+            sb.append("ADR:;;").append(cleanAddr).append(";;;;\n")
+        }
+        if (profile.barCouncilNo.isNotBlank()) {
+            sb.append("NOTE:Bar Council No. ").append(profile.barCouncilNo.trim()).append('\n')
+        }
+        sb.append("END:VCARD")
+        return sb.toString()
+    }
+
+    private data class VersionSpec(
+        val version: Int,
+        val totalDataCodewords: Int,
+        val ecCodewordsPerBlock: Int,
+        val group1Blocks: Int,
+        val group1DataPerBlock: Int,
+        val group2Blocks: Int = 0,
+        val group2DataPerBlock: Int = 0,
+        val alignmentCenters: IntArray = intArrayOf(),
+    )
+
+    // ISO/IEC 18004 ECC-L specs for Versions 1..10
+    private val VERSION_SPECS = listOf(
+        VersionSpec(1, 19, 7, 1, 19),
+        VersionSpec(2, 34, 10, 1, 34, alignmentCenters = intArrayOf(6, 18)),
+        VersionSpec(3, 55, 15, 1, 55, alignmentCenters = intArrayOf(6, 22)),
+        VersionSpec(4, 80, 20, 1, 80, alignmentCenters = intArrayOf(6, 26)),
+        VersionSpec(5, 108, 26, 1, 108, alignmentCenters = intArrayOf(6, 30)),
+        VersionSpec(6, 136, 18, 2, 68, alignmentCenters = intArrayOf(6, 34)),
+        VersionSpec(7, 156, 20, 2, 78, alignmentCenters = intArrayOf(6, 22, 38)),
+        VersionSpec(8, 194, 24, 2, 97, alignmentCenters = intArrayOf(6, 24, 42)),
+        VersionSpec(9, 232, 30, 2, 116, alignmentCenters = intArrayOf(6, 26, 46)),
+        VersionSpec(10, 274, 18, 2, 68, 2, 69, alignmentCenters = intArrayOf(6, 28, 50)),
+    )
+
+    private val VERSION_INFO_BITS = mapOf(
+        7 to 0x07C94,
+        8 to 0x085BC,
+        9 to 0x09A99,
+        10 to 0x0A4D3,
+    )
+
+    fun encode(text: String): QrMatrix {
+        val rawBytes = text.toByteArray(Charsets.UTF_8)
+        // Truncate safely if extremely long beyond Version 10 capacity (271 bytes)
+        val payload = if (rawBytes.size > 271) rawBytes.copyOf(271) else rawBytes
+
+        val spec = VERSION_SPECS.firstOrNull { candidate ->
+            val charCountBits = if (candidate.version <= 9) 8 else 16
+            val neededBits = 4 + charCountBits + payload.size * 8
+            neededBits <= candidate.totalDataCodewords * 8
+        } ?: VERSION_SPECS.last()
+
+        val dataCodewords = encodeDataCodewords(payload, spec)
+        val interleaved = buildInterleavedCodewords(dataCodewords, spec)
+        return renderMatrix(spec, interleaved)
+    }
+
+    private fun encodeDataCodewords(payload: ByteArray, spec: VersionSpec): IntArray {
+        val bits = ArrayList<Int>(spec.totalDataCodewords * 8)
+
+        fun appendBits(value: Int, count: Int) {
+            for (i in count - 1 downTo 0) {
+                bits.add((value ushr i) and 1)
+            }
+        }
+
+        // Byte mode indicator: 0100
+        appendBits(0b0100, 4)
+        val charCountBits = if (spec.version <= 9) 8 else 16
+        appendBits(payload.size, charCountBits)
+        for (b in payload) {
+            appendBits(b.toInt() and 0xFF, 8)
+        }
+
+        val maxBits = spec.totalDataCodewords * 8
+        // Terminator (up to 4 zero bits)
+        val terminatorBits = minOf(4, maxBits - bits.size)
+        repeat(terminatorBits) { bits.add(0) }
+        // Pad to byte boundary
+        while (bits.size % 8 != 0) {
+            bits.add(0)
+        }
+
+        val codewords = IntArray(spec.totalDataCodewords)
+        var byteIndex = 0
+        var i = 0
+        while (i < bits.size && byteIndex < codewords.size) {
+            var value = 0
+            for (b in 0 until 8) {
+                value = (value shl 1) or bits[i + b]
+            }
+            codewords[byteIndex++] = value
+            i += 8
+        }
+
+        // Alternating pad codewords 0xEC, 0x11
+        var toggle = true
+        while (byteIndex < codewords.size) {
+            codewords[byteIndex++] = if (toggle) 0xEC else 0x11
+            toggle = !toggle
+        }
+        return codewords
+    }
+
+    private fun buildInterleavedCodewords(data: IntArray, spec: VersionSpec): IntArray {
+        val dataBlocks = ArrayList<IntArray>()
+        val ecBlocks = ArrayList<IntArray>()
+        val generator = reedSolomonGenerator(spec.ecCodewordsPerBlock)
+
+        var offset = 0
+        repeat(spec.group1Blocks) {
+            val block = data.copyOfRange(offset, offset + spec.group1DataPerBlock)
+            offset += spec.group1DataPerBlock
+            dataBlocks.add(block)
+            ecBlocks.add(reedSolomonRemainder(block, generator))
+        }
+        repeat(spec.group2Blocks) {
+            val block = data.copyOfRange(offset, offset + spec.group2DataPerBlock)
+            offset += spec.group2DataPerBlock
+            dataBlocks.add(block)
+            ecBlocks.add(reedSolomonRemainder(block, generator))
+        }
+
+        val totalBlocks = dataBlocks.size
+        val totalLength = spec.totalDataCodewords + totalBlocks * spec.ecCodewordsPerBlock
+        val result = IntArray(totalLength)
+        var out = 0
+
+        val maxDataLen = dataBlocks.maxOf { it.size }
+        for (col in 0 until maxDataLen) {
+            for (block in dataBlocks) {
+                if (col < block.size) {
+                    result[out++] = block[col]
+                }
+            }
+        }
+        for (col in 0 until spec.ecCodewordsPerBlock) {
+            for (ec in ecBlocks) {
+                result[out++] = ec[col]
+            }
+        }
+        return result
+    }
+
+    private fun gfMultiply(a: Int, b: Int): Int {
+        var x = a
+        var y = b
+        var product = 0
+        repeat(8) {
+            if ((y and 1) != 0) product = product xor x
+            val highBit = (x and 0x80) != 0
+            x = (x shl 1) and 0xFF
+            if (highBit) x = x xor 0x1D
+            y = y ushr 1
+        }
+        return product
+    }
+
+    private fun reedSolomonGenerator(degree: Int): IntArray {
+        var poly = intArrayOf(1)
+        var root = 1
+        repeat(degree) {
+            val next = IntArray(poly.size + 1)
+            for (i in poly.indices) {
+                next[i] = next[i] xor poly[i]
+                next[i + 1] = next[i + 1] xor gfMultiply(poly[i], root)
+            }
+            poly = next
+            root = gfMultiply(root, 2)
+        }
+        return poly
+    }
+
+    private fun reedSolomonRemainder(data: IntArray, generator: IntArray): IntArray {
+        val ecLen = generator.size - 1
+        val remainder = IntArray(ecLen)
+        for (byte in data) {
+            val factor = byte xor remainder[0]
+            for (i in 0 until ecLen - 1) {
+                remainder[i] = remainder[i + 1]
+            }
+            remainder[ecLen - 1] = 0
+            for (i in 0 until ecLen) {
+                remainder[i] = remainder[i] xor gfMultiply(generator[i + 1], factor)
+            }
+        }
+        return remainder
+    }
+
+    private fun renderMatrix(spec: VersionSpec, codewords: IntArray): QrMatrix {
+        val size = 17 + 4 * spec.version
+        val modules = BooleanArray(size * size)
+        val isFunction = BooleanArray(size * size)
+
+        fun setFunction(r: Int, c: Int, dark: Boolean) {
+            if (r in 0 until size && c in 0 until size) {
+                modules[r * size + c] = dark
+                isFunction[r * size + c] = true
+            }
+        }
+
+        // Finder patterns + separators
+        fun drawFinder(top: Int, left: Int) {
+            for (dr in -1..7) {
+                for (dc in -1..7) {
+                    val r = top + dr
+                    val c = left + dc
+                    if (r !in 0 until size || c !in 0 until size) continue
+                    val dark = (dr in 0..6 && dc in 0..6) && (
+                        dr == 0 || dr == 6 || dc == 0 || dc == 6 ||
+                            (dr in 2..4 && dc in 2..4)
+                        )
+                    setFunction(r, c, dark)
+                }
+            }
+        }
+        drawFinder(0, 0)
+        drawFinder(0, size - 7)
+        drawFinder(size - 7, 0)
+
+        // Alignment patterns
+        val centers = spec.alignmentCenters
+        for (rCenter in centers) {
+            for (cCenter in centers) {
+                val overlapsFinder =
+                    (rCenter <= 8 && cCenter <= 8) ||
+                        (rCenter <= 8 && cCenter >= size - 9) ||
+                        (rCenter >= size - 9 && cCenter <= 8)
+                if (overlapsFinder) continue
+                for (dr in -2..2) {
+                    for (dc in -2..2) {
+                        val dist = maxOf(kotlin.math.abs(dr), kotlin.math.abs(dc))
+                        setFunction(rCenter + dr, cCenter + dc, dist != 1)
+                    }
+                }
+            }
+        }
+
+        // Timing patterns
+        for (i in 8 until size - 8) {
+            val dark = i % 2 == 0
+            if (!isFunction[6 * size + i]) setFunction(6, i, dark)
+            if (!isFunction[i * size + 6]) setFunction(i, 6, dark)
+        }
+
+        // Dark module
+        setFunction(size - 8, 8, true)
+
+        // Reserve format info strips
+        for (i in 0..8) {
+            if (i != 6) {
+                if (!isFunction[8 * size + i]) setFunction(8, i, false)
+                if (!isFunction[i * size + 8]) setFunction(i, 8, false)
+            }
+        }
+        for (i in 0..7) {
+            setFunction(8, size - 1 - i, false)
+        }
+        for (i in 0..6) {
+            setFunction(size - 1 - i, 8, false)
+        }
+
+        // Version info for Version >= 7
+        VERSION_INFO_BITS[spec.version]?.let { versionBits ->
+            for (i in 0 until 18) {
+                val bit = ((versionBits ushr i) and 1) != 0
+                val a = size - 11 + (i % 3)
+                val b = i / 3
+                setFunction(a, b, bit)
+                setFunction(b, a, bit)
+            }
+        }
+
+        // Place data bits in zigzag columns with Mask 0 ((r + c) % 2 == 0)
+        var bitIdx = 0
+        val totalBits = codewords.size * 8
+        var upward = true
+        var col = size - 1
+        while (col > 0) {
+            if (col == 6) col--
+            for (step in 0 until size) {
+                val row = if (upward) size - 1 - step else step
+                for (dx in 0..1) {
+                    val c = col - dx
+                    if (!isFunction[row * size + c]) {
+                        val rawDark = if (bitIdx < totalBits) {
+                            val cw = codewords[bitIdx ushr 3]
+                            ((cw ushr (7 - (bitIdx and 7))) and 1) != 0
+                        } else {
+                            false
+                        }
+                        bitIdx++
+                        val masked = if ((row + c) % 2 == 0) !rawDark else rawDark
+                        modules[row * size + c] = masked
+                    }
+                }
+            }
+            upward = !upward
+            col -= 2
+        }
+
+        // Write Format Info for ECC-L (01) + Mask 0 (000) -> 0x77C4
+        val formatBits = 0x77C4
+        for (i in 0..5) setFunction(8, i, ((formatBits ushr (14 - i)) and 1) != 0)
+        setFunction(8, 7, ((formatBits ushr 8) and 1) != 0)
+        setFunction(8, 8, ((formatBits ushr 7) and 1) != 0)
+        setFunction(7, 8, ((formatBits ushr 6) and 1) != 0)
+        for (i in 9..14) setFunction(14 - i, 8, ((formatBits ushr (14 - i)) and 1) != 0)
+
+        for (i in 0..7) setFunction(8, size - 1 - i, ((formatBits ushr i) and 1) != 0)
+        for (i in 0..6) setFunction(size - 1 - i, 8, ((formatBits ushr (14 - i)) and 1) != 0)
+        setFunction(size - 8, 8, true)
+
+        return QrMatrix(size = size, modules = modules)
+    }
+}

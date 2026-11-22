@@ -1,0 +1,253 @@
+package com.lpms.app.data
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+@Database(
+    entities = [
+        ClientEntity::class,
+        CaseEntity::class,
+        HearingEntity::class,
+        AdvocateProfileEntity::class,
+        Notebook::class,
+    ],
+    version = 7,
+    exportSchema = false,
+)
+abstract class LpmsDatabase : RoomDatabase() {
+    abstract fun clientDao(): ClientDao
+    abstract fun caseDao(): CaseDao
+    abstract fun diaryDao(): DiaryDao
+    abstract fun profileDao(): ProfileDao
+    abstract fun notebookDao(): NotebookDao
+
+    companion object {
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `clients` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `phone` TEXT NOT NULL,
+                        `alternatePhone` TEXT NOT NULL,
+                        `email` TEXT NOT NULL,
+                        `address` TEXT NOT NULL,
+                        `notes` TEXT NOT NULL,
+                        `createdDate` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `cases_new` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `clientId` INTEGER,
+                        `caseNumber` TEXT NOT NULL,
+                        `court` TEXT NOT NULL,
+                        `caseType` TEXT NOT NULL,
+                        `petitioner` TEXT NOT NULL,
+                        `respondent` TEXT NOT NULL,
+                        `parties` TEXT NOT NULL,
+                        `ourSide` TEXT NOT NULL,
+                        `filingDate` TEXT,
+                        `currentStage` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `disposalDate` TEXT,
+                        `notes` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`clientId`) REFERENCES `clients`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                    )
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    INSERT INTO `cases_new` (
+                        `id`, `clientId`, `caseNumber`, `court`, `caseType`,
+                        `petitioner`, `respondent`, `parties`, `ourSide`,
+                        `filingDate`, `currentStage`, `status`, `disposalDate`, `notes`, `createdAt`
+                    )
+                    SELECT
+                        `id`,
+                        NULL,
+                        `caseNumber`,
+                        `court`,
+                        'Civil',
+                        CASE
+                            WHEN INSTR(LOWER(`parties`), ' vs ') > 0
+                            THEN TRIM(SUBSTR(`parties`, 1, INSTR(LOWER(`parties`), ' vs ') - 1))
+                            ELSE TRIM(`parties`)
+                        END,
+                        CASE
+                            WHEN INSTR(LOWER(`parties`), ' vs ') > 0
+                            THEN TRIM(SUBSTR(`parties`, INSTR(LOWER(`parties`), ' vs ') + 4))
+                            ELSE ''
+                        END,
+                        `parties`,
+                        'Petitioner',
+                        NULL,
+                        COALESCE(
+                            (SELECT h.purpose FROM hearings h
+                             WHERE h.caseId = cases.id AND TRIM(h.purpose) != ''
+                             ORDER BY h.date DESC, h.id DESC LIMIT 1),
+                            ''
+                        ),
+                        `status`,
+                        NULL,
+                        '',
+                        `createdAt`
+                    FROM `cases`
+                    """.trimIndent()
+                )
+
+                db.execSQL("DROP TABLE `cases`")
+                db.execSQL("ALTER TABLE `cases_new` RENAME TO `cases`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_cases_clientId` ON `cases` (`clientId`)")
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `advocate_profile` (
+                        `id` INTEGER PRIMARY KEY NOT NULL,
+                        `fullName` TEXT NOT NULL,
+                        `designation` TEXT NOT NULL,
+                        `barCouncilNo` TEXT NOT NULL,
+                        `mobile` TEXT NOT NULL,
+                        `email` TEXT NOT NULL,
+                        `officeAddress` TEXT NOT NULL,
+                        `photoPath` TEXT,
+                        `selectedTemplate` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val today = DiaryDate.today()
+                // Backfill missing filingDate on existing cases using their earliest hearing date or today
+                db.execSQL(
+                    """
+                    UPDATE `cases`
+                    SET `filingDate` = COALESCE(
+                        (SELECT MIN(h.`date`) FROM `hearings` h WHERE h.`caseId` = `cases`.`id`),
+                        ?
+                    )
+                    WHERE `filingDate` IS NULL OR TRIM(`filingDate`) = ''
+                    """.trimIndent(),
+                    arrayOf(today),
+                )
+
+                // For every existing case without a "Filed" hearing, create one on its Filing Date
+                val cursor = db.query(
+                    """
+                    SELECT c.`id`, c.`filingDate`
+                    FROM `cases` c
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM `hearings` h
+                        WHERE h.`caseId` = c.`id` AND LOWER(TRIM(h.`purpose`)) = 'filed'
+                    )
+                    """.trimIndent()
+                )
+                val casesToMigrate = mutableListOf<Pair<Long, String>>()
+                cursor.use {
+                    while (it.moveToNext()) {
+                        val caseId = it.getLong(0)
+                        val fDate = it.getString(1)?.takeIf { d -> d.isNotBlank() } ?: today
+                        casesToMigrate.add(caseId to fDate)
+                    }
+                }
+
+                for ((caseId, fDate) in casesToMigrate) {
+                    val slotCursor = db.query(
+                        "SELECT COALESCE(MAX(`rowIndex`) + 1, 0) FROM `hearings` WHERE `date` = ?",
+                        arrayOf(fDate),
+                    )
+                    val nextRowIndex = slotCursor.use {
+                        if (it.moveToFirst()) it.getInt(0) else 0
+                    }
+
+                    val nextDateCursor = db.query(
+                        "SELECT MIN(`date`) FROM `hearings` WHERE `caseId` = ? AND `date` > ?",
+                        arrayOf(caseId.toString(), fDate),
+                    )
+                    val linkedNextDate = nextDateCursor.use {
+                        if (it.moveToFirst() && !it.isNull(0)) it.getString(0) else null
+                    }
+
+                    db.execSQL(
+                        """
+                        INSERT INTO `hearings` (
+                            `caseId`, `date`, `rowIndex`, `previousDate`,
+                            `purpose`, `proceedings`, `nextDate`, `carriedFromHearingId`, `createdAt`
+                        ) VALUES (?, ?, ?, NULL, 'Filed', '', ?, NULL, ?)
+                        """.trimIndent(),
+                        arrayOf<Any?>(
+                            caseId,
+                            fDate,
+                            nextRowIndex,
+                            linkedNextDate,
+                            System.currentTimeMillis(),
+                        ),
+                    )
+                }
+            }
+        }
+
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `cases` ADD COLUMN `updatedAt` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE `cases` SET `updatedAt` = `createdAt` WHERE `updatedAt` = 0")
+            }
+        }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `notebooks` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `emoji` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        @Volatile
+        private var instance: LpmsDatabase? = null
+
+        fun getInstance(context: Context): LpmsDatabase {
+            return instance ?: synchronized(this) {
+                instance ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    LpmsDatabase::class.java,
+                    "lpms_case_diary.db",
+                )
+                    .addMigrations(
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                    )
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .build()
+                    .also { instance = it }
+            }
+        }
+    }
+}

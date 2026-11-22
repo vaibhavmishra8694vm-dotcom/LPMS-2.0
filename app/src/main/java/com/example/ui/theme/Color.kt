@@ -1,0 +1,56 @@
+package com.example.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+// Neutral Google-like Light palette
+val LightBackground = Color(0xFFFAFBFC)
+val LightSurface = Color(0xFFFFFFFF)
+val LightOutline = Color(0xFFE3E6EA)
+val LightTonalFill = Color(0xFFF1F3F4)
+val LightTextPrimary = Color(0xFF1F2328)
+val LightTextSecondary = Color(0xFF5F6368)
+val LightPrimaryContainer = Color(0xFFE8EAED)
+val LightError = Color(0xFFC5221F)
+val LightErrorContainer = Color(0xFFFCE8E6)
+
+// Neutral Google-like Dark palette
+val DarkBackground = Color(0xFF0F0F10)
+val DarkSurface = Color(0xFF1B1B1D)
+val DarkOutline = Color(0xFF2E3033)
+val DarkTonalFill = Color(0xFF242426)
+val DarkTextPrimary = Color(0xFFE8EAED)
+val DarkTextSecondary = Color(0xFF9AA0A6)
+val DarkPrimaryContainer = Color(0xFF2E3033)
+val DarkError = Color(0xFFF28B82)
+val DarkErrorContainer = Color(0xFF3C1B19)
+
+// Preserved brand/template tokens (used by Business Card templates & PDF export)
+val LpmsNavy = Color(0xFF1A3A6B)
+val LpmsNavyDark = Color(0xFF11284C)
+val LpmsNavyContainer = Color(0xFFE8EEF7)
+val LpmsOnNavyContainer = Color(0xFF0F2647)
+val LpmsWhite = Color(0xFFFFFFFF)
+val LpmsOnSurfaceVariant = Color(0xFF535D6E)
+val LpmsOutline = Color(0xFFD5DCE6)
+
+// Printed Indian Advocate's Diary table tokens (always light/white paper even in dark mode)
+val DiaryPageBg = Color(0xFFFFFFFF)
+val DiaryGridLine = Color(0xFF5A5F69)
+val DiarySubtleDivider = Color(0xFFC8CDD5)
+val DiaryHeaderRowBg = Color(0xFFE6E8EC)
+val DiaryTextPrimary = Color(0xFF14181F)
+val DiaryTextSecondary = Color(0xFF4B5563)
+val DiaryDisposedBg = Color(0xFFFDECEC)
+val DiaryDisposedText = Color(0xFF9B2C2C)
+val DiaryDisposedBorder = Color(0xFFE5B4B4)
+
+// Digital Business Card template tokens (preserved untouched)
+val CardNavyMuted = Color(0xFFD5E1F2)
+val CardGoldAccent = Color(0xFFD4AF5A)
+val CardIvoryBg = Color(0xFFFAF6EC)
+val CardIvoryGold = Color(0xFFB8934A)
+val CardIvoryMuted = Color(0xFF544A39)
+val CardCharcoalBg = Color(0xFF1B2230)
+val CardCharcoalMuted = Color(0xFFC7D0DF)
+val CardInkDark = Color(0xFF141B29)
+val CardBackMuted = Color(0xFF4B5563)

@@ -1,0 +1,598 @@
+package com.lpms.app.ui.diary
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
+import com.example.ui.theme.AppTheme
+import com.example.ui.theme.CardCornerShape
+import com.example.ui.theme.DiaryPageBg
+import com.example.ui.theme.PillShape
+import com.lpms.app.data.CaseDetailData
+import com.lpms.app.data.DiaryDate
+import com.lpms.app.data.DiaryEntry
+import com.lpms.app.ui.cases.AddEditCaseSheet
+import kotlinx.coroutines.launch
+
+private const val QUICK_JUMP_FLIP_MS = 320
+
+private sealed interface DatePickerTarget {
+    data object JumpCalendar : DatePickerTarget
+    data class PreviousDate(
+        val pageDate: String,
+        val rowIndex: Int,
+        val currentValue: String?,
+    ) : DatePickerTarget
+
+    data class NextDate(
+        val pageDate: String,
+        val rowIndex: Int,
+        val currentValue: String?,
+    ) : DatePickerTarget
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DiaryScreen(
+    diaryViewModel: DiaryViewModel,
+    initialDate: String? = null,
+    instanceId: Long = 0L,
+    onNavigateBack: () -> Unit,
+    onOpenCaseDetail: (Long) -> Unit,
+    isDrawerOpen: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    BackHandler(enabled = !isDrawerOpen, onBack = onNavigateBack)
+
+    val moduleColors = AppTheme.moduleColors
+    val amberColors = moduleColors.diary
+    val destructiveColors = moduleColors.destructive
+
+    val baseTodayIso = remember { DiaryDate.today() }
+    val startIso = remember(instanceId, baseTodayIso, initialDate) {
+        diaryViewModel.getDateForInstance(instanceId)
+            ?: initialDate?.takeIf { it.isNotBlank() }
+            ?: baseTodayIso
+    }
+
+    val flipState = rememberBookFlipState(initialDate = startIso)
+    val focusManager = LocalFocusManager.current
+    val density = LocalDensity.current
+    val coroutineScope = rememberCoroutineScope()
+
+    // Remember active date for this Diary instance so returning from Case Detail opens the exact same page
+    LaunchedEffect(instanceId, flipState.currentDate) {
+        diaryViewModel.saveDateForInstance(instanceId, flipState.currentDate)
+    }
+
+    val datesWithCases by diaryViewModel.datesWithCases.collectAsStateWithLifecycle()
+    val allCases by diaryViewModel.allCases.collectAsStateWithLifecycle()
+    val allClients by diaryViewModel.allClients.collectAsStateWithLifecycle()
+
+    var activeDatePicker by remember { mutableStateOf<DatePickerTarget?>(null) }
+    var rowMenuEntry by remember { mutableStateOf<DiaryEntry?>(null) }
+    var editingCaseDetail by remember { mutableStateOf<CaseDetailData?>(null) }
+    var focusedCells by remember { mutableStateOf<Set<Pair<String, Int>>>(emptySet()) }
+    var flushSaveTrigger by remember { mutableIntStateOf(0) }
+
+    val isImeOpen = WindowInsets.ime.getBottom(density) > 0
+    val isEditingCell = focusedCells.isNotEmpty() || isImeOpen
+
+    // Pre-subscribe adjacent dates so drag flips reveal populated pages immediately
+    val currentDate = flipState.currentDate
+    val prevDate = remember(currentDate) { DiaryDate.addDays(currentDate, -1) }
+    val nextDate = remember(currentDate) { DiaryDate.addDays(currentDate, 1) }
+
+    val currentEntriesFlow = remember(currentDate) { diaryViewModel.observeEntriesForDate(currentDate) }
+    val prevEntriesFlow = remember(prevDate) { diaryViewModel.observeEntriesForDate(prevDate) }
+    val nextEntriesFlow = remember(nextDate) { diaryViewModel.observeEntriesForDate(nextDate) }
+
+    val currentEntries by currentEntriesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val prevEntries by prevEntriesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val nextEntries by nextEntriesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    // Also subscribe to arbitrary calendar/Today jump destination while flipping
+    val jumpTargetDate = flipState.activeSession?.toDate
+    val isArbitraryJumpTarget = jumpTargetDate != null &&
+        jumpTargetDate != currentDate &&
+        jumpTargetDate != prevDate &&
+        jumpTargetDate != nextDate
+    val jumpEntriesFlow = remember(jumpTargetDate, isArbitraryJumpTarget) {
+        if (isArbitraryJumpTarget) {
+            diaryViewModel.observeEntriesForDate(jumpTargetDate)
+        } else {
+            null
+        }
+    }
+    val jumpEntries by (jumpEntriesFlow?.collectAsStateWithLifecycle(initialValue = emptyList())
+        ?: remember { mutableStateOf(emptyList()) })
+
+    fun flushBeforeFlip() {
+        flushSaveTrigger++
+        focusManager.clearFocus(force = true)
+        focusedCells = emptySet()
+    }
+
+    fun jumpToDate(targetIsoDate: String) {
+        if (targetIsoDate == flipState.currentDate && !flipState.isFlipping) return
+        flushBeforeFlip()
+        flipState.flipToDate(targetDate = targetIsoDate, durationMs = QUICK_JUMP_FLIP_MS)
+    }
+
+    fun flipPreviousDay() {
+        flushBeforeFlip()
+        flipState.flipPrevious()
+    }
+
+    fun flipNextDay() {
+        flushBeforeFlip()
+        flipState.flipNext()
+    }
+
+    val headerDate = flipState.headerDate
+    val headerInfo = remember(headerDate) { DiaryDate.headerInfo(headerDate) }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            Column {
+                TopAppBar(
+                    title = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(amberColors.container),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                                    contentDescription = null,
+                                    tint = amberColors.content,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.home_case_diary),
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(
+                            onClick = {
+                                flushBeforeFlip()
+                                onNavigateBack()
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("back_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.cd_navigate_back),
+                            )
+                        }
+                    },
+                    actions = {
+                        Surface(
+                            onClick = { jumpToDate(DiaryDate.today()) },
+                            shape = PillShape,
+                            color = amberColors.container,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = amberColors.content.copy(alpha = 0.35f),
+                            ),
+                            modifier = Modifier
+                                .padding(end = 4.dp)
+                                .testTag("today_button"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.diary_today),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = amberColors.content,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                flushBeforeFlip()
+                                activeDatePicker = DatePickerTarget.JumpCalendar
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("calendar_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CalendarMonth,
+                                contentDescription = stringResource(R.string.cd_open_calendar),
+                                tint = amberColors.content,
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        scrolledContainerColor = MaterialTheme.colorScheme.background,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface,
+                        navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                        actionIconContentColor = amberColors.content,
+                    ),
+                )
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outline,
+                )
+            }
+        },
+    ) { innerPadding ->
+        // Printed Indian Advocate's Diary page stays crisp white even in dark mode
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .background(DiaryPageBg),
+        ) {
+            // Fixed page header & mini calendar (never rotates; supports horizontal page-turn drag)
+            DiaryHeader(
+                headerInfo = headerInfo,
+                todayIso = baseTodayIso,
+                datesWithCases = datesWithCases,
+                onSelectDate = ::jumpToDate,
+                onPreviousDay = ::flipPreviousDay,
+                onNextDay = ::flipNextDay,
+                modifier = Modifier.bookFlipDragZone(
+                    state = flipState,
+                    enabled = !isEditingCell,
+                ),
+            )
+
+            // Rotating book page content area (only 1 layer idle, strictly 2 layers while flipping)
+            BookPageFlipContainer(
+                state = flipState,
+                gesturesEnabled = !isEditingCell,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) { pageDate ->
+                val pageHeaderInfo = remember(pageDate) { DiaryDate.headerInfo(pageDate) }
+                val pageEntries = when (pageDate) {
+                    currentDate -> currentEntries
+                    prevDate -> prevEntries
+                    nextDate -> nextEntries
+                    jumpTargetDate -> jumpEntries
+                    else -> emptyList()
+                }
+
+                DiaryTable(
+                    headerInfo = pageHeaderInfo,
+                    entries = pageEntries,
+                    existingCases = allCases,
+                    onRowTextChange = { rowIndex, caseNumber, court, parties, positionStage ->
+                        diaryViewModel.upsertRowText(
+                            date = pageDate,
+                            rowIndex = rowIndex,
+                            caseNumber = caseNumber,
+                            court = court,
+                            parties = parties,
+                            positionStage = positionStage,
+                        )
+                    },
+                    onSelectExistingCase = { rowIndex, existingCaseId ->
+                        diaryViewModel.linkRowToExistingCase(
+                            date = pageDate,
+                            rowIndex = rowIndex,
+                            existingCaseId = existingCaseId,
+                        )
+                    },
+                    onOpenCaseDetail = { caseId ->
+                        flushBeforeFlip()
+                        onOpenCaseDetail(caseId)
+                    },
+                    onPickPreviousDate = { rowIndex, currentPreviousDate ->
+                        flushBeforeFlip()
+                        activeDatePicker = DatePickerTarget.PreviousDate(
+                            pageDate = pageDate,
+                            rowIndex = rowIndex,
+                            currentValue = currentPreviousDate,
+                        )
+                    },
+                    onPickNextDate = { rowIndex, currentNextDate ->
+                        flushBeforeFlip()
+                        activeDatePicker = DatePickerTarget.NextDate(
+                            pageDate = pageDate,
+                            rowIndex = rowIndex,
+                            currentValue = currentNextDate,
+                        )
+                    },
+                    onLongPressRow = { entry ->
+                        flushBeforeFlip()
+                        rowMenuEntry = entry
+                    },
+                    flushSaveTrigger = flushSaveTrigger,
+                    onRowFocusChanged = { rowIndex, focused ->
+                        val key = pageDate to rowIndex
+                        focusedCells = if (focused) {
+                            focusedCells + key
+                        } else {
+                            focusedCells - key
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    when (val target = activeDatePicker) {
+        DatePickerTarget.JumpCalendar -> {
+            DiaryCalendarDialog(
+                title = stringResource(R.string.diary_jump_to_date),
+                selectedDate = currentDate,
+                initialMonthDate = currentDate,
+                datesWithCases = datesWithCases,
+                showTodayShortcut = true,
+                accentColors = amberColors,
+                onDateSelected = { pickedDate ->
+                    activeDatePicker = null
+                    jumpToDate(pickedDate)
+                },
+                onDismiss = { activeDatePicker = null },
+            )
+        }
+
+        is DatePickerTarget.PreviousDate -> {
+            DiaryCalendarDialog(
+                title = stringResource(R.string.diary_select_previous_date),
+                selectedDate = target.currentValue,
+                initialMonthDate = target.currentValue ?: target.pageDate,
+                datesWithCases = datesWithCases,
+                showTodayShortcut = false,
+                showClearAction = target.currentValue != null,
+                accentColors = amberColors,
+                onDateSelected = { pickedDate ->
+                    diaryViewModel.upsertRowPreviousDate(
+                        date = target.pageDate,
+                        rowIndex = target.rowIndex,
+                        previousDate = pickedDate,
+                    )
+                    activeDatePicker = null
+                },
+                onClearDate = {
+                    diaryViewModel.upsertRowPreviousDate(
+                        date = target.pageDate,
+                        rowIndex = target.rowIndex,
+                        previousDate = null,
+                    )
+                    activeDatePicker = null
+                },
+                onDismiss = { activeDatePicker = null },
+            )
+        }
+
+        is DatePickerTarget.NextDate -> {
+            DiaryCalendarDialog(
+                title = stringResource(R.string.diary_select_next_date),
+                selectedDate = target.currentValue,
+                initialMonthDate = target.currentValue ?: DiaryDate.addDays(target.pageDate, 1),
+                datesWithCases = datesWithCases,
+                showTodayShortcut = false,
+                showClearAction = target.currentValue != null,
+                accentColors = amberColors,
+                onDateSelected = { pickedDate ->
+                    diaryViewModel.upsertRowNextDate(
+                        date = target.pageDate,
+                        rowIndex = target.rowIndex,
+                        nextDate = pickedDate,
+                    )
+                    activeDatePicker = null
+                },
+                onClearDate = {
+                    diaryViewModel.upsertRowNextDate(
+                        date = target.pageDate,
+                        rowIndex = target.rowIndex,
+                        nextDate = null,
+                    )
+                    activeDatePicker = null
+                },
+                onDismiss = { activeDatePicker = null },
+            )
+        }
+
+        null -> Unit
+    }
+
+    rowMenuEntry?.let { entry ->
+        val isDisposed = entry.caseEntity.isDisposed
+        val label = entry.caseEntity.caseNumber.ifBlank {
+            entry.caseEntity.displayParties.ifBlank { stringResource(R.string.diary_row_options) }
+        }
+
+        AlertDialog(
+            onDismissRequest = { rowMenuEntry = null },
+            shape = CardCornerShape,
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    TextButton(
+                        onClick = {
+                            val caseIdToEdit = entry.caseEntity.id
+                            rowMenuEntry = null
+                            coroutineScope.launch {
+                                editingCaseDetail = diaryViewModel.getCaseDetailOnce(caseIdToEdit)
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("row_option_edit_case"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.diary_edit_case_details),
+                            color = amberColors.content,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(2.dp))
+
+                    if (!isDisposed) {
+                        TextButton(
+                            onClick = {
+                                diaryViewModel.markCaseDisposed(
+                                    caseId = entry.caseEntity.id,
+                                    currentHearingId = entry.hearing.id,
+                                    currentDate = entry.hearing.date,
+                                )
+                                rowMenuEntry = null
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("row_option_mark_disposed"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.diary_mark_disposed),
+                                color = destructiveColors.content,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    } else {
+                        TextButton(
+                            onClick = {
+                                diaryViewModel.reopenCase(entry.caseEntity.id)
+                                rowMenuEntry = null
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("row_option_reopen"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.diary_reopen_case),
+                                color = amberColors.content,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(2.dp))
+
+                    TextButton(
+                        onClick = {
+                            diaryViewModel.deleteHearing(entry.hearing.id)
+                            rowMenuEntry = null
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("row_option_delete"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.diary_delete_row),
+                            color = destructiveColors.content,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(
+                    onClick = { rowMenuEntry = null },
+                    modifier = Modifier.testTag("row_option_cancel"),
+                ) {
+                    Text(text = stringResource(R.string.diary_cancel))
+                }
+            },
+        )
+    }
+
+    editingCaseDetail?.let { detail ->
+        AddEditCaseSheet(
+            editingCase = detail.caseEntity,
+            initialNextHearingDate = detail.editableNextHearingDate,
+            clients = allClients,
+            datesWithCases = datesWithCases,
+            accentColors = amberColors,
+            onQuickCreateClient = diaryViewModel::quickCreateClient,
+            onSave = { clientId, caseNo, court, caseType, petitioner, respondent, ourSide, filingDate, nextHearingDate, stage, status, disposalDate, notes, syncNextHearing ->
+                diaryViewModel.saveCase(
+                    id = detail.caseEntity.id,
+                    clientId = clientId,
+                    caseNumber = caseNo,
+                    court = court,
+                    caseType = caseType,
+                    petitioner = petitioner,
+                    respondent = respondent,
+                    ourSide = ourSide,
+                    filingDate = filingDate,
+                    nextHearingDate = nextHearingDate,
+                    currentStage = stage,
+                    status = status,
+                    disposalDate = disposalDate,
+                    notes = notes,
+                    syncNextHearingDate = syncNextHearing,
+                )
+            },
+            onDismiss = { editingCaseDetail = null },
+        )
+    }
+}
