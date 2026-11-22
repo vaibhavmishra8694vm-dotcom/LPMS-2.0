@@ -19,11 +19,20 @@ object QrCodeGenerator {
         if (profile.designation.isNotBlank()) {
             sb.append("TITLE:").append(profile.designation.trim()).append('\n')
         }
-        if (profile.mobile.isNotBlank()) {
-            sb.append("TEL;TYPE=CELL:").append(profile.mobile.trim()).append('\n')
+        if (profile.fullMobile.isNotBlank()) {
+            sb.append("TEL;TYPE=CELL:").append(profile.fullMobile.replace(" ", "")).append('\n')
+        }
+        if (profile.fullAlternateMobile.isNotBlank()) {
+            sb.append("TEL;TYPE=WORK:").append(profile.fullAlternateMobile.replace(" ", "")).append('\n')
         }
         if (profile.email.isNotBlank()) {
             sb.append("EMAIL:").append(profile.email.trim()).append('\n')
+        }
+        if (profile.website.isNotBlank()) {
+            val url = profile.website.trim().let {
+                if (it.startsWith("http://", true) || it.startsWith("https://", true)) it else "https://$it"
+            }
+            sb.append("URL:").append(url).append('\n')
         }
         if (profile.officeAddress.isNotBlank()) {
             val cleanAddr = profile.officeAddress.trim().replace("\n", ", ")

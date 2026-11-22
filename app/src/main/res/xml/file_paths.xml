@@ -6,4 +6,10 @@
     <cache-path
         name="shared_pdfs"
         path="shared_pdfs/" />
+    <cache-path
+        name="camera_photos"
+        path="camera_photos/" />
+    <cache-path
+        name="backups"
+        path="backups/" />
 </paths>

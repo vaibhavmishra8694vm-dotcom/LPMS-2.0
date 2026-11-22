@@ -117,4 +117,10 @@ interface DiaryDao {
 
     @Query("SELECT COUNT(*) FROM hearings WHERE caseId = :caseId")
     suspend fun countHearingsForCase(caseId: Long): Int
+
+    @Query("SELECT * FROM hearings ORDER BY id ASC")
+    suspend fun getAllHearingsOnce(): List<HearingEntity>
+
+    @Query("DELETE FROM hearings")
+    suspend fun deleteAllHearings()
 }

@@ -116,7 +116,11 @@ class LpmsRepository(
         designation: String,
         barCouncilNo: String,
         mobile: String,
+        mobileCountryCode: String = "+91",
+        alternateMobile: String = "",
+        alternateMobileCountryCode: String = "+91",
         email: String,
+        website: String = "",
         officeAddress: String,
         photoPath: String?,
         selectedTemplate: String? = null,
@@ -133,7 +137,11 @@ class LpmsRepository(
                     designation = designation.trim(),
                     barCouncilNo = barCouncilNo.trim(),
                     mobile = mobile.trim(),
+                    mobileCountryCode = mobileCountryCode.trim().ifEmpty { "+91" },
+                    alternateMobile = alternateMobile.trim(),
+                    alternateMobileCountryCode = alternateMobileCountryCode.trim().ifEmpty { "+91" },
                     email = email.trim(),
+                    website = website.trim(),
                     officeAddress = officeAddress.trim(),
                     photoPath = photoPath,
                     selectedTemplate = templateToSave,
@@ -183,18 +191,24 @@ class LpmsRepository(
         id: Long = 0,
         name: String,
         phone: String,
+        phoneCountryCode: String = "+91",
         alternatePhone: String,
+        alternatePhoneCountryCode: String = "+91",
         email: String,
         address: String,
         notes: String,
     ): Long {
         val trimmedName = name.trim()
+        val cleanCode = phoneCountryCode.trim().ifEmpty { "+91" }
+        val cleanAltCode = alternatePhoneCountryCode.trim().ifEmpty { "+91" }
         return if (id == 0L) {
             clientDao.insertClient(
                 ClientEntity(
                     name = trimmedName,
                     phone = phone.trim(),
+                    phoneCountryCode = cleanCode,
                     alternatePhone = alternatePhone.trim(),
+                    alternatePhoneCountryCode = cleanAltCode,
                     email = email.trim(),
                     address = address.trim(),
                     notes = notes.trim(),
@@ -206,7 +220,9 @@ class LpmsRepository(
             val updated = (existing ?: ClientEntity(id = id, name = trimmedName)).copy(
                 name = trimmedName,
                 phone = phone.trim(),
+                phoneCountryCode = cleanCode,
                 alternatePhone = alternatePhone.trim(),
+                alternatePhoneCountryCode = cleanAltCode,
                 email = email.trim(),
                 address = address.trim(),
                 notes = notes.trim(),

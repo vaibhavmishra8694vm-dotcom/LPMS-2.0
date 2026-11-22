@@ -243,4 +243,88 @@
     <string name="settings_theme_label">Theme</string>
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_description">Follows your phone\'s light or dark setting</string>
+
+    <!-- Phone Number Field -->
+    <string name="phone_enter_10_digits">Enter 10 digit number</string>
+    <string name="cd_select_country_code">Select country code</string>
+
+    <!-- Profile Photo Picker & Editor -->
+    <string name="photo_picker_title">Profile Photo</string>
+    <string name="photo_take_photo">Take photo</string>
+    <string name="photo_choose_gallery">Choose from gallery</string>
+    <string name="photo_edit_photo">Edit photo</string>
+    <string name="photo_remove_photo">Remove photo</string>
+    <string name="photo_camera_permission_denied">Camera permission is needed to take a photo.</string>
+    <string name="photo_editor_title">Edit Photo</string>
+    <string name="photo_editor_reset">Reset</string>
+    <string name="photo_rotate_left">Rotate left</string>
+    <string name="photo_rotate_right">Rotate right</string>
+    <string name="photo_flip_horizontal">Flip</string>
+    <string name="photo_brightness">Brightness</string>
+    <string name="photo_contrast">Contrast</string>
+    <string name="action_done">Done</string>
+
+    <!-- Extended Profile & Single-Face Business Card -->
+    <string name="profile_alt_mobile_label">Alternate Mobile (Optional)</string>
+    <string name="profile_website_label">Website (Optional)</string>
+    <string name="profile_website_hint">e.g. www.advocateoffice.in</string>
+    <string name="card_scan_qr_short">Scan QR</string>
+    <string name="card_swipe_hint">Swipe to preview 12 designs · Selection saves automatically</string>
+    <string name="card_export_pdf">Export PDF</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_accent_style_label">Accent style</string>
+    <string name="settings_text_size_label">Text size</string>
+    <string name="settings_section_diary">Diary</string>
+    <string name="settings_diary_start_label">Start on</string>
+    <string name="settings_diary_week_number_label">Show week number</string>
+    <string name="settings_diary_week_number_desc">Display week and day-of-year at the top of each diary page</string>
+    <string name="settings_diary_flip_anim_label">Page flip animation</string>
+    <string name="settings_diary_flip_anim_desc">Realistic 3D book page turn when changing diary dates</string>
+    <string name="settings_diary_flip_haptic_label">Page flip haptic</string>
+    <string name="settings_diary_flip_haptic_desc">Subtle vibration feedback when a page turn completes</string>
+    <string name="settings_section_cases">Cases</string>
+    <string name="settings_default_court_label">Default court</string>
+    <string name="settings_default_court_hint">e.g. District Court, Lucknow</string>
+    <string name="settings_not_set">Not set</string>
+    <string name="settings_default_case_type_label">Default case type</string>
+    <string name="settings_show_disposed_search_label">Show disposed cases in search</string>
+    <string name="settings_show_disposed_search_desc">Include disposed matters when searching cases</string>
+    <string name="settings_section_notifications">Notifications</string>
+    <string name="settings_hearing_reminders_label">Hearing reminders</string>
+    <string name="settings_hearing_reminders_desc">Receive reminders for upcoming scheduled hearings</string>
+    <string name="settings_reminder_day_before_label">Evening before hearing</string>
+    <string name="settings_reminder_day_before_desc">Remind the evening before a court date</string>
+    <string name="settings_reminder_morning_of_label">Morning of hearing</string>
+    <string name="settings_reminder_morning_of_desc">Remind on the morning of a court date</string>
+    <string name="settings_section_data">Data</string>
+    <string name="settings_export_backup_label">Export backup</string>
+    <string name="settings_export_backup_desc">Save and share a JSON copy of all cases, hearings, clients, notebooks, and profile</string>
+    <string name="settings_import_backup_label">Import backup</string>
+    <string name="settings_import_backup_desc">Restore data from a previously exported LPMS backup file</string>
+    <string name="settings_import_confirm_title">Import backup?</string>
+    <string name="settings_import_confirm_message">This will replace your current cases, hearings, clients, notebooks, and profile with the backup file. Continue?</string>
+    <string name="settings_import_action">Import</string>
+    <string name="settings_backup_import_success">Restored %1$d cases, %2$d clients, and %3$d hearings.</string>
+    <string name="settings_backup_import_failed">Could not import backup. Make sure you selected a valid LPMS JSON file.</string>
+    <string name="settings_backup_export_failed">Could not export backup file.</string>
+    <string name="settings_clear_data_label">Clear all data</string>
+    <string name="settings_clear_data_desc">Permanently erase all local cases, hearings, clients, notebooks, and profile</string>
+    <string name="settings_clear_step1_title">Clear all app data?</string>
+    <string name="settings_clear_step1_message">This will remove every case, diary entry, client, research notebook, and your profile from this device. Export a backup first if you want to keep a copy.</string>
+    <string name="settings_clear_continue">Continue</string>
+    <string name="settings_clear_step2_title">Final confirmation</string>
+    <string name="settings_clear_step2_message">This action cannot be undone. Are you completely sure you want to delete all data?</string>
+    <string name="settings_clear_delete_everything">Delete everything</string>
+    <string name="settings_clear_data_done">All local data has been cleared.</string>
+    <string name="settings_section_privacy">Privacy</string>
+    <string name="settings_app_lock_label">App lock</string>
+    <string name="settings_app_lock_desc">Require phone PIN, pattern, or biometric to open LPMS</string>
+    <string name="settings_app_lock_unavailable">Set up a phone PIN, pattern, or biometric lock in Android Settings first.</string>
+    <string name="settings_section_about">About</string>
+    <string name="settings_version_format">Version %1$s</string>
+    <string name="settings_terms_label">Terms and disclaimer</string>
+    <string name="settings_terms_subtitle">Local data storage &amp; legal practice notice</string>
+    <string name="settings_terms_body">LPMS (Legal Practice Management System) is a personal diary and practice organization tool for advocates. All data is stored locally on your device unless you manually export and share a backup file. Please verify all court dates, cause lists, and limitation periods against official court records. The app does not provide legal advice and assumes no liability for missed dates or data loss.</string>
 </resources>

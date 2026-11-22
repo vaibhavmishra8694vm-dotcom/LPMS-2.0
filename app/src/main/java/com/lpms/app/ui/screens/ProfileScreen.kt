@@ -1,13 +1,15 @@
 package com.lpms.app.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,22 +35,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.Badge
-import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -72,14 +74,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.ui.theme.PillShape
+import com.lpms.app.data.extractTenDigitLocalNumber
+import com.lpms.app.ui.components.PhoneNumberField
+import com.lpms.app.ui.components.isValidTenDigitPhone
+import com.lpms.app.ui.components.lpmsTonalTextFieldColors
+import com.lpms.app.ui.profile.PhotoEditorScreen
+import com.lpms.app.ui.profile.PhotoPickerSheet
 import com.lpms.app.ui.profile.ProfileViewModel
 import com.lpms.app.util.BusinessCardExporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,23 +101,35 @@ fun ProfileScreen(
     isDrawerOpen: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    BackHandler(enabled = !isDrawerOpen, onBack = onNavigateBack)
-
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val savedProfile by profileViewModel.profile.collectAsStateWithLifecycle()
     val fieldShape = RoundedCornerShape(16.dp)
+    val textFieldColors = lpmsTonalTextFieldColors()
 
     var hydrated by rememberSaveable { mutableStateOf(false) }
     var fullName by rememberSaveable { mutableStateOf("") }
     var designation by rememberSaveable { mutableStateOf("") }
     var barCouncilNo by rememberSaveable { mutableStateOf("") }
     var mobile by rememberSaveable { mutableStateOf("") }
+    var mobileCountryCode by rememberSaveable { mutableStateOf("+91") }
+    var alternateMobile by rememberSaveable { mutableStateOf("") }
+    var alternateMobileCountryCode by rememberSaveable { mutableStateOf("+91") }
     var email by rememberSaveable { mutableStateOf("") }
+    var website by rememberSaveable { mutableStateOf("") }
     var officeAddress by rememberSaveable { mutableStateOf("") }
     var photoPath by rememberSaveable { mutableStateOf<String?>(null) }
+
     var nameError by rememberSaveable { mutableStateOf(false) }
+    var mobileError by rememberSaveable { mutableStateOf(false) }
+    var altMobileError by rememberSaveable { mutableStateOf(false) }
+
+    var showPhotoSheet by remember { mutableStateOf(false) }
+    var editorSourceBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    BackHandler(enabled = !isDrawerOpen && editorSourceBitmap == null, onBack = onNavigateBack)
 
     LaunchedEffect(savedProfile) {
         val current = savedProfile
@@ -114,11 +137,37 @@ fun ProfileScreen(
             fullName = current.fullName
             designation = current.designation
             barCouncilNo = current.barCouncilNo
-            mobile = current.mobile
+            mobile = extractTenDigitLocalNumber(current.mobile)
+            mobileCountryCode = current.mobileCountryCode.ifBlank { "+91" }
+            alternateMobile = extractTenDigitLocalNumber(current.alternateMobile)
+            alternateMobileCountryCode = current.alternateMobileCountryCode.ifBlank { "+91" }
             email = current.email
+            website = current.website
             officeAddress = current.officeAddress
             photoPath = current.photoPath
             hydrated = true
+        }
+    }
+
+    val cameraDeniedMsg = stringResource(R.string.photo_camera_permission_denied)
+    val savedMessage = stringResource(R.string.profile_saved_message)
+
+    fun persistPhotoImmediately(newPath: String?) {
+        photoPath = newPath
+        if (fullName.isNotBlank()) {
+            profileViewModel.saveProfile(
+                fullName = fullName,
+                designation = designation,
+                barCouncilNo = barCouncilNo,
+                mobile = mobile,
+                mobileCountryCode = mobileCountryCode,
+                alternateMobile = alternateMobile,
+                alternateMobileCountryCode = alternateMobileCountryCode,
+                email = email,
+                website = website,
+                officeAddress = officeAddress,
+                photoPath = newPath,
+            )
         }
     }
 
@@ -127,41 +176,106 @@ fun ProfileScreen(
     ) { uri ->
         if (uri != null) {
             coroutineScope.launch {
-                val copiedPath = withContext(Dispatchers.IO) {
-                    BusinessCardExporter.copyPhotoToInternalStorage(context, uri)
+                val bmp = withContext(Dispatchers.IO) {
+                    BusinessCardExporter.decodeBitmapFromUri(context, uri)
                 }
-                if (copiedPath != null) {
-                    photoPath = copiedPath
-                    if (fullName.isNotBlank()) {
-                        profileViewModel.saveProfile(
-                            fullName = fullName,
-                            designation = designation,
-                            barCouncilNo = barCouncilNo,
-                            mobile = mobile,
-                            email = email,
-                            officeAddress = officeAddress,
-                            photoPath = copiedPath,
-                        )
-                    }
+                if (bmp != null) {
+                    editorSourceBitmap = bmp
                 }
             }
         }
     }
 
-    val savedMessage = stringResource(R.string.profile_saved_message)
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture(),
+    ) { success ->
+        val uri = pendingCameraUri
+        if (success && uri != null) {
+            coroutineScope.launch {
+                val bmp = withContext(Dispatchers.IO) {
+                    BusinessCardExporter.decodeBitmapFromUri(context, uri)
+                }
+                if (bmp != null) {
+                    editorSourceBitmap = bmp
+                }
+            }
+        }
+    }
+
+    fun launchCameraCapture() {
+        runCatching {
+            val dir = File(context.cacheDir, "camera_photos").apply { mkdirs() }
+            val photoFile = File(dir, "capture_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                photoFile,
+            )
+            pendingCameraUri = uri
+            cameraLauncher.launch(uri)
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar(cameraDeniedMsg)
+            }
+        }
+    }
+
+    fun requestCameraAndCapture() {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    // Full-screen Photo Editor when editing/cropping a captured or chosen photo
+    val activeEditorBitmap = editorSourceBitmap
+    if (activeEditorBitmap != null) {
+        PhotoEditorScreen(
+            sourceBitmap = activeEditorBitmap,
+            onSaved = { savedPath ->
+                editorSourceBitmap = null
+                persistPhotoImmediately(savedPath)
+            },
+            onCancel = {
+                editorSourceBitmap = null
+            },
+            modifier = modifier,
+        )
+        return
+    }
 
     fun saveCurrentProfile(showConfirmation: Boolean): Boolean {
-        if (fullName.isBlank()) {
-            nameError = true
-            return false
-        }
-        nameError = false
+        val nameBad = fullName.isBlank()
+        val mobileBad = !isValidTenDigitPhone(mobile, required = false)
+        val altBad = !isValidTenDigitPhone(alternateMobile, required = false)
+        nameError = nameBad
+        mobileError = mobileBad
+        altMobileError = altBad
+        if (nameBad || mobileBad || altBad) return false
+
         profileViewModel.saveProfile(
             fullName = fullName,
             designation = designation,
             barCouncilNo = barCouncilNo,
             mobile = mobile,
+            mobileCountryCode = mobileCountryCode,
+            alternateMobile = alternateMobile,
+            alternateMobileCountryCode = alternateMobileCountryCode,
             email = email,
+            website = website,
             officeAddress = officeAddress,
             photoPath = photoPath,
         )
@@ -240,11 +354,6 @@ fun ProfileScreen(
                 val photoImage = remember(photoPath) {
                     BusinessCardExporter.loadProfileBitmap(photoPath)?.asImageBitmap()
                 }
-                val launchPhotoPicker = {
-                    photoPickerLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                    )
-                }
 
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -252,11 +361,10 @@ fun ProfileScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(96.dp)
+                            .size(100.dp)
                             .clip(CircleShape)
-                            .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable(onClick = launchPhotoPicker)
+                            .clickable { showPhotoSheet = true }
                             .testTag("profile_photo_picker"),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -272,82 +380,44 @@ fun ProfileScreen(
                                 imageVector = Icons.Rounded.Person,
                                 contentDescription = stringResource(R.string.cd_profile_icon),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(44.dp),
+                                modifier = Modifier.size(46.dp),
                             )
                         }
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    FilledTonalButton(
+                        onClick = { showPhotoSheet = true },
+                        shape = PillShape,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("profile_change_photo_button"),
                     ) {
-                        OutlinedButton(
-                            onClick = launchPhotoPicker,
-                            shape = PillShape,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                            ),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("profile_change_photo_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AddAPhoto,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (photoImage == null) {
-                                    stringResource(R.string.profile_photo_add)
-                                } else {
-                                    stringResource(R.string.profile_photo_change)
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        }
-
-                        if (photoPath != null) {
-                            TextButton(
-                                onClick = {
-                                    photoPath = null
-                                    if (fullName.isNotBlank()) {
-                                        profileViewModel.saveProfile(
-                                            fullName = fullName,
-                                            designation = designation,
-                                            barCouncilNo = barCouncilNo,
-                                            mobile = mobile,
-                                            email = email,
-                                            officeAddress = officeAddress,
-                                            photoPath = null,
-                                        )
-                                    }
-                                },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("profile_remove_photo_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = stringResource(R.string.profile_photo_remove),
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
-                            }
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.AddAPhoto,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (photoImage == null) {
+                                stringResource(R.string.profile_photo_add)
+                            } else {
+                                stringResource(R.string.profile_photo_change)
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                        )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                OutlinedTextField(
+                TextField(
                     value = fullName,
                     onValueChange = {
                         fullName = it
@@ -363,26 +433,28 @@ fun ProfileScreen(
                     },
                     singleLine = true,
                     shape = fieldShape,
+                    colors = textFieldColors,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("profile_name_input"),
                 )
 
-                OutlinedTextField(
+                TextField(
                     value = designation,
                     onValueChange = { designation = it },
                     label = { Text(stringResource(R.string.profile_designation_label)) },
                     placeholder = { Text(stringResource(R.string.profile_designation_hint)) },
                     singleLine = true,
                     shape = fieldShape,
+                    colors = textFieldColors,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("profile_designation_input"),
                 )
 
-                OutlinedTextField(
+                TextField(
                     value = barCouncilNo,
                     onValueChange = { barCouncilNo = it },
                     label = { Text(stringResource(R.string.profile_bar_no_label)) },
@@ -396,43 +468,81 @@ fun ProfileScreen(
                     },
                     singleLine = true,
                     shape = fieldShape,
+                    colors = textFieldColors,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("profile_bar_no_input"),
                 )
 
-                OutlinedTextField(
-                    value = mobile,
-                    onValueChange = { mobile = it },
-                    label = { Text(stringResource(R.string.profile_mobile_label)) },
-                    singleLine = true,
-                    shape = fieldShape,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("profile_mobile_input"),
+                PhoneNumberField(
+                    label = stringResource(R.string.profile_mobile_label),
+                    countryCode = mobileCountryCode,
+                    onCountryCodeChange = { mobileCountryCode = it },
+                    number = mobile,
+                    onNumberChange = {
+                        mobile = it
+                        if (isValidTenDigitPhone(it, required = false)) mobileError = false
+                    },
+                    isError = mobileError,
+                    testTagPrefix = "profile_mobile_input",
                 )
 
-                OutlinedTextField(
+                PhoneNumberField(
+                    label = stringResource(R.string.profile_alt_mobile_label),
+                    countryCode = alternateMobileCountryCode,
+                    onCountryCodeChange = { alternateMobileCountryCode = it },
+                    number = alternateMobile,
+                    onNumberChange = {
+                        alternateMobile = it
+                        if (isValidTenDigitPhone(it, required = false)) altMobileError = false
+                    },
+                    isError = altMobileError,
+                    testTagPrefix = "profile_alt_mobile_input",
+                )
+
+                TextField(
                     value = email,
                     onValueChange = { email = it },
                     label = { Text(stringResource(R.string.profile_email_label)) },
                     singleLine = true,
                     shape = fieldShape,
+                    colors = textFieldColors,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("profile_email_input"),
                 )
 
-                OutlinedTextField(
+                TextField(
+                    value = website,
+                    onValueChange = { website = it },
+                    label = { Text(stringResource(R.string.profile_website_label)) },
+                    placeholder = { Text(stringResource(R.string.profile_website_hint)) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Language,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    singleLine = true,
+                    shape = fieldShape,
+                    colors = textFieldColors,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("profile_website_input"),
+                )
+
+                TextField(
                     value = officeAddress,
                     onValueChange = { officeAddress = it },
                     label = { Text(stringResource(R.string.profile_office_label)) },
                     minLines = 2,
                     maxLines = 4,
                     shape = fieldShape,
+                    colors = textFieldColors,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -459,16 +569,19 @@ fun ProfileScreen(
                     )
                 }
 
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = {
-                        if (fullName.isNotBlank()) {
+                        if (fullName.isNotBlank() &&
+                            isValidTenDigitPhone(mobile, required = false) &&
+                            isValidTenDigitPhone(alternateMobile, required = false)
+                        ) {
                             saveCurrentProfile(showConfirmation = false)
                         }
                         onOpenBusinessCard()
                     },
                     shape = PillShape,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    colors = ButtonDefaults.outlinedButtonColors(
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = MaterialTheme.colorScheme.onSurface,
                     ),
                     modifier = Modifier
@@ -491,5 +604,34 @@ fun ProfileScreen(
                 Spacer(modifier = Modifier.height(12.dp))
             }
         }
+    }
+
+    if (showPhotoSheet) {
+        PhotoPickerSheet(
+            hasExistingPhoto = photoPath != null,
+            onTakePhoto = { requestCameraAndCapture() },
+            onChooseFromGallery = {
+                photoPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                )
+            },
+            onEditPhoto = {
+                val existingPath = photoPath
+                if (existingPath != null) {
+                    coroutineScope.launch {
+                        val bmp = withContext(Dispatchers.IO) {
+                            BusinessCardExporter.loadProfileBitmap(existingPath)
+                        }
+                        if (bmp != null) {
+                            editorSourceBitmap = bmp
+                        }
+                    }
+                }
+            },
+            onRemovePhoto = {
+                persistPhotoImmediately(null)
+            },
+            onDismiss = { showPhotoSheet = false },
+        )
     }
 }

@@ -20,9 +20,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,6 +44,7 @@ import com.example.ui.theme.AppTheme
 import com.example.ui.theme.PillShape
 import com.example.ui.theme.SheetTopShape
 import com.lpms.app.data.NotebookEmojiMatcher
+import com.lpms.app.ui.components.lpmsTonalTextFieldColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,7 +85,7 @@ fun NewNotebookSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            OutlinedTextField(
+            TextField(
                 value = title,
                 onValueChange = { title = it },
                 placeholder = {
@@ -121,11 +121,7 @@ fun NewNotebookSheet(
                 keyboardActions = KeyboardActions(
                     onDone = { onCreate(title) },
                 ),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = researchColors.content,
-                    cursorColor = researchColors.content,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                ),
+                colors = lpmsTonalTextFieldColors(accentColor = researchColors.content),
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focusRequester)

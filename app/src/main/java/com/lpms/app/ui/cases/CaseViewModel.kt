@@ -88,6 +88,9 @@ class CaseViewModel(
     private val _isDisposedExpanded = MutableStateFlow(true)
     val isDisposedExpanded: StateFlow<Boolean> = _isDisposedExpanded.asStateFlow()
 
+    private val _showDisposedInSearch = MutableStateFlow(true)
+    val showDisposedInSearch: StateFlow<Boolean> = _showDisposedInSearch.asStateFlow()
+
     val allCaseItems: StateFlow<List<CaseListItem>> = allCaseItemsFlow
         .stateIn(
             scope = viewModelScope,
@@ -125,10 +128,14 @@ class CaseViewModel(
         allCaseItemsFlow,
         _caseFilesSearchQuery,
         _filterState,
-    ) { items, query, filter ->
+        _showDisposedInSearch,
+    ) { items, query, filter, showDisposedInSearch ->
         val trimmed = query.trim().lowercase()
         val matched = items.filter { item ->
             val entity = item.caseEntity
+            if (trimmed.isNotEmpty() && !showDisposedInSearch && entity.isDisposed) {
+                return@filter false
+            }
             val matchesQuery = trimmed.isEmpty() ||
                 entity.caseNumber.lowercase().contains(trimmed) ||
                 entity.displayParties.lowercase().contains(trimmed) ||
@@ -166,9 +173,13 @@ class CaseViewModel(
         _searchQuery,
         _statusFilter,
         _typeFilter,
-    ) { items, query, status, type ->
+        _showDisposedInSearch,
+    ) { items, query, status, type, showDisposedInSearch ->
         val trimmed = query.trim().lowercase()
         items.filter { item ->
+            if (trimmed.isNotEmpty() && !showDisposedInSearch && status == FILTER_ALL && item.caseEntity.isDisposed) {
+                return@filter false
+            }
             val matchesStatus = status == FILTER_ALL || item.caseEntity.status == status
             val matchesType = type == FILTER_ALL || item.caseEntity.caseType == type
             val matchesQuery = trimmed.isEmpty() ||
@@ -184,6 +195,10 @@ class CaseViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList(),
     )
+
+    fun setShowDisposedInSearch(show: Boolean) {
+        _showDisposedInSearch.value = show
+    }
 
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
@@ -304,7 +319,9 @@ class CaseViewModel(
     fun quickCreateClient(
         name: String,
         phone: String,
+        phoneCountryCode: String = "+91",
         alternatePhone: String,
+        alternatePhoneCountryCode: String = "+91",
         email: String,
         address: String,
         notes: String,
@@ -315,7 +332,9 @@ class CaseViewModel(
             val newId = repository.saveClient(
                 name = name,
                 phone = phone,
+                phoneCountryCode = phoneCountryCode,
                 alternatePhone = alternatePhone,
+                alternatePhoneCountryCode = alternatePhoneCountryCode,
                 email = email,
                 address = address,
                 notes = notes,

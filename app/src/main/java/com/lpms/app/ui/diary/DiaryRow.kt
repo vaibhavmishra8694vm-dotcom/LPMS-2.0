@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.DropdownMenu
@@ -28,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,6 +64,7 @@ import com.lpms.app.data.DiaryDate
 import com.lpms.app.data.DiaryEntry
 import com.lpms.app.data.HearingStage
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 internal const val COL_PREV_DATE_WEIGHT = 0.145f
 internal const val COL_CASE_COURT_WEIGHT = 0.245f
@@ -93,6 +97,8 @@ fun DiaryRow(
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
+    val coroutineScope = rememberCoroutineScope()
+    val rowBringIntoView = remember { BringIntoViewRequester() }
     val isDisposed = entry?.caseEntity?.isDisposed == true
     val hasCaseIdentity = entry != null && (
         entry.caseEntity.caseNumber.isNotBlank() ||
@@ -126,8 +132,6 @@ fun DiaryRow(
     var isStageFocused by remember(pageDate, rowIndex) { mutableStateOf(false) }
     var stageSuggestionsDismissed by remember(pageDate, rowIndex) { mutableStateOf(false) }
 
-    // Linked rows open Case Detail on single tap (no inline text editor).
-    // Empty/unlinked rows stay directly writable while authoring until focus leaves identity fields or a suggestion is picked.
     var isInlineAuthoring by remember(pageDate, rowIndex) { mutableStateOf(!hasCaseIdentity) }
     var wasAuthoring by remember(pageDate, rowIndex) { mutableStateOf(false) }
 
@@ -159,6 +163,14 @@ fun DiaryRow(
         if (persistedSnapshot != lastPersisted) {
             localSnapshot = persistedSnapshot
             lastPersisted = persistedSnapshot
+        }
+    }
+
+    // Keep focused row cleanly visible above the soft keyboard
+    LaunchedEffect(isAnyCellFocused) {
+        if (isAnyCellFocused) {
+            delay(180)
+            rowBringIntoView.bringIntoView()
         }
     }
 
@@ -270,9 +282,16 @@ fun DiaryRow(
         entry?.let { onOpenCaseDetail(it.caseEntity.id) }
     }
 
+    fun requestRowIntoView() {
+        coroutineScope.launch {
+            rowBringIntoView.bringIntoView()
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .bringIntoViewRequester(rowBringIntoView)
             .background(DiaryPageBg)
             .testTag("diary_row_${pageDate}_$rowIndex"),
     ) {
@@ -317,8 +336,6 @@ fun DiaryRow(
             GridVerticalLine()
 
             // Column 2: Case Number / Name of the Court
-            // Linked row: single tap opens Case Detail (no text editor); long-press -> Edit case details.
-            // Empty/unlinked row: directly writable with case number suggestion dropdown.
             Box(
                 modifier = Modifier
                     .weight(COL_CASE_COURT_WEIGHT)
@@ -371,6 +388,7 @@ fun DiaryRow(
                             onValueChange = { updated ->
                                 suggestionsDismissedFor = null
                                 localSnapshot = localSnapshot.copy(caseNumber = updated)
+                                requestRowIntoView()
                             },
                             textStyle = TextStyle(
                                 fontFamily = LoraFontFamily,
@@ -380,7 +398,7 @@ fun DiaryRow(
                                 color = inkColor,
                                 textDecoration = textDecoration,
                             ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            cursorBrush = SolidColor(LpmsNavy),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 18.dp)
@@ -398,6 +416,7 @@ fun DiaryRow(
                             value = localSnapshot.court,
                             onValueChange = { updated ->
                                 localSnapshot = localSnapshot.copy(court = updated)
+                                requestRowIntoView()
                             },
                             textStyle = TextStyle(
                                 fontFamily = LoraFontFamily,
@@ -407,7 +426,7 @@ fun DiaryRow(
                                 color = DiaryTextSecondary,
                                 textDecoration = textDecoration,
                             ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            cursorBrush = SolidColor(LpmsNavy),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 18.dp)
@@ -451,7 +470,7 @@ fun DiaryRow(
                                     Text(
                                         text = candidate.caseNumber,
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.primary,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -492,7 +511,6 @@ fun DiaryRow(
             GridVerticalLine()
 
             // Column 3: Party Name Versus
-            // Linked row: single tap opens Case Detail (no text editor); long-press -> Edit case details.
             Box(
                 modifier = Modifier
                     .weight(COL_PARTIES_WEIGHT)
@@ -523,6 +541,7 @@ fun DiaryRow(
                         value = localSnapshot.parties,
                         onValueChange = { updated ->
                             localSnapshot = localSnapshot.copy(parties = updated)
+                            requestRowIntoView()
                         },
                         textStyle = TextStyle(
                             fontFamily = LoraFontFamily,
@@ -532,7 +551,7 @@ fun DiaryRow(
                             color = inkColor,
                             textDecoration = textDecoration,
                         ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        cursorBrush = SolidColor(LpmsNavy),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 36.dp)
@@ -561,6 +580,7 @@ fun DiaryRow(
                     onValueChange = { updated ->
                         stageSuggestionsDismissed = false
                         localSnapshot = localSnapshot.copy(positionStage = updated)
+                        requestRowIntoView()
                     },
                     textStyle = TextStyle(
                         fontFamily = LoraFontFamily,
@@ -570,7 +590,7 @@ fun DiaryRow(
                         color = inkColor,
                         textDecoration = textDecoration,
                     ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    cursorBrush = SolidColor(LpmsNavy),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 36.dp)
@@ -636,7 +656,7 @@ fun DiaryRow(
                     },
                     fontSize = 10.sp,
                     lineHeight = 13.sp,
-                    color = if (isDisposed) DiaryTextSecondary else MaterialTheme.colorScheme.primary,
+                    color = if (isDisposed) DiaryTextSecondary else LpmsNavy,
                     textDecoration = textDecoration,
                     textAlign = TextAlign.Center,
                     maxLines = 1,

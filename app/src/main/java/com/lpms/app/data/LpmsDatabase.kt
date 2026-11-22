@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AdvocateProfileEntity::class,
         Notebook::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class LpmsDatabase : RoomDatabase() {
@@ -227,6 +227,17 @@ abstract class LpmsDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `clients` ADD COLUMN `phoneCountryCode` TEXT NOT NULL DEFAULT '+91'")
+                db.execSQL("ALTER TABLE `clients` ADD COLUMN `alternatePhoneCountryCode` TEXT NOT NULL DEFAULT '+91'")
+                db.execSQL("ALTER TABLE `advocate_profile` ADD COLUMN `mobileCountryCode` TEXT NOT NULL DEFAULT '+91'")
+                db.execSQL("ALTER TABLE `advocate_profile` ADD COLUMN `alternateMobile` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `advocate_profile` ADD COLUMN `alternateMobileCountryCode` TEXT NOT NULL DEFAULT '+91'")
+                db.execSQL("ALTER TABLE `advocate_profile` ADD COLUMN `website` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         @Volatile
         private var instance: LpmsDatabase? = null
 
@@ -243,6 +254,7 @@ abstract class LpmsDatabase : RoomDatabase() {
                         MIGRATION_4_5,
                         MIGRATION_5_6,
                         MIGRATION_6_7,
+                        MIGRATION_7_8,
                     )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()

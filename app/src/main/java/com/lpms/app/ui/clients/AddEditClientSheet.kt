@@ -1,6 +1,5 @@
 package com.lpms.app.ui.clients
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,11 +17,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,6 +38,10 @@ import com.example.ui.theme.AppTheme
 import com.example.ui.theme.PillShape
 import com.example.ui.theme.SheetTopShape
 import com.lpms.app.data.ClientEntity
+import com.lpms.app.data.extractTenDigitLocalNumber
+import com.lpms.app.ui.components.PhoneNumberField
+import com.lpms.app.ui.components.isValidTenDigitPhone
+import com.lpms.app.ui.components.lpmsTonalTextFieldColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,7 +50,9 @@ fun AddEditClientSheet(
     onSave: (
         name: String,
         phone: String,
+        phoneCountryCode: String,
         alternatePhone: String,
+        alternatePhoneCountryCode: String,
         email: String,
         address: String,
         notes: String,
@@ -58,14 +63,28 @@ fun AddEditClientSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isEditing = editingClient != null
     val fieldShape = RoundedCornerShape(16.dp)
+    val textFieldColors = lpmsTonalTextFieldColors(accentColor = purpleColors.content)
 
     var name by remember(editingClient?.id) { mutableStateOf(editingClient?.name.orEmpty()) }
-    var phone by remember(editingClient?.id) { mutableStateOf(editingClient?.phone.orEmpty()) }
-    var alternatePhone by remember(editingClient?.id) { mutableStateOf(editingClient?.alternatePhone.orEmpty()) }
+    var phone by remember(editingClient?.id) {
+        mutableStateOf(extractTenDigitLocalNumber(editingClient?.phone.orEmpty()))
+    }
+    var phoneCountryCode by remember(editingClient?.id) {
+        mutableStateOf(editingClient?.phoneCountryCode?.ifBlank { "+91" } ?: "+91")
+    }
+    var alternatePhone by remember(editingClient?.id) {
+        mutableStateOf(extractTenDigitLocalNumber(editingClient?.alternatePhone.orEmpty()))
+    }
+    var alternatePhoneCountryCode by remember(editingClient?.id) {
+        mutableStateOf(editingClient?.alternatePhoneCountryCode?.ifBlank { "+91" } ?: "+91")
+    }
     var email by remember(editingClient?.id) { mutableStateOf(editingClient?.email.orEmpty()) }
     var address by remember(editingClient?.id) { mutableStateOf(editingClient?.address.orEmpty()) }
     var notes by remember(editingClient?.id) { mutableStateOf(editingClient?.notes.orEmpty()) }
+
     var showNameError by remember { mutableStateOf(false) }
+    var showPhoneError by remember { mutableStateOf(false) }
+    var showAltPhoneError by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -90,7 +109,7 @@ fun AddEditClientSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            OutlinedTextField(
+            TextField(
                 value = name,
                 onValueChange = {
                     name = it
@@ -105,6 +124,7 @@ fun AddEditClientSheet(
                     null
                 },
                 shape = fieldShape,
+                colors = textFieldColors,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("client_sheet_name"),
@@ -112,41 +132,46 @@ fun AddEditClientSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            OutlinedTextField(
-                value = phone,
-                onValueChange = { phone = it },
-                label = { Text(stringResource(R.string.client_phone_label)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                shape = fieldShape,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("client_sheet_phone"),
+            PhoneNumberField(
+                label = stringResource(R.string.client_phone_label),
+                countryCode = phoneCountryCode,
+                onCountryCodeChange = { phoneCountryCode = it },
+                number = phone,
+                onNumberChange = {
+                    phone = it
+                    if (isValidTenDigitPhone(it, required = false)) showPhoneError = false
+                },
+                isError = showPhoneError,
+                accentColor = purpleColors.content,
+                testTagPrefix = "client_sheet_phone",
             )
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            OutlinedTextField(
-                value = alternatePhone,
-                onValueChange = { alternatePhone = it },
-                label = { Text(stringResource(R.string.client_alt_phone_label)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                shape = fieldShape,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("client_sheet_alt_phone"),
+            PhoneNumberField(
+                label = stringResource(R.string.client_alt_phone_label),
+                countryCode = alternatePhoneCountryCode,
+                onCountryCodeChange = { alternatePhoneCountryCode = it },
+                number = alternatePhone,
+                onNumberChange = {
+                    alternatePhone = it
+                    if (isValidTenDigitPhone(it, required = false)) showAltPhoneError = false
+                },
+                isError = showAltPhoneError,
+                accentColor = purpleColors.content,
+                testTagPrefix = "client_sheet_alt_phone",
             )
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            OutlinedTextField(
+            TextField(
                 value = email,
                 onValueChange = { email = it },
                 label = { Text(stringResource(R.string.client_email_label)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 shape = fieldShape,
+                colors = textFieldColors,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("client_sheet_email"),
@@ -154,13 +179,14 @@ fun AddEditClientSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            OutlinedTextField(
+            TextField(
                 value = address,
                 onValueChange = { address = it },
                 label = { Text(stringResource(R.string.client_address_label)) },
                 minLines = 2,
                 maxLines = 4,
                 shape = fieldShape,
+                colors = textFieldColors,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("client_sheet_address"),
@@ -168,13 +194,14 @@ fun AddEditClientSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            OutlinedTextField(
+            TextField(
                 value = notes,
                 onValueChange = { notes = it },
                 label = { Text(stringResource(R.string.client_notes_label)) },
                 minLines = 2,
                 maxLines = 5,
                 shape = fieldShape,
+                colors = textFieldColors,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("client_sheet_notes"),
@@ -186,11 +213,13 @@ fun AddEditClientSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onDismiss,
                     shape = PillShape,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -201,11 +230,24 @@ fun AddEditClientSheet(
 
                 Button(
                     onClick = {
-                        if (name.isBlank()) {
-                            showNameError = true
-                            return@Button
-                        }
-                        onSave(name, phone, alternatePhone, email, address, notes)
+                        val nameBad = name.isBlank()
+                        val phoneBad = !isValidTenDigitPhone(phone, required = false)
+                        val altBad = !isValidTenDigitPhone(alternatePhone, required = false)
+                        showNameError = nameBad
+                        showPhoneError = phoneBad
+                        showAltPhoneError = altBad
+                        if (nameBad || phoneBad || altBad) return@Button
+
+                        onSave(
+                            name,
+                            phone,
+                            phoneCountryCode,
+                            alternatePhone,
+                            alternatePhoneCountryCode,
+                            email,
+                            address,
+                            notes,
+                        )
                         onDismiss()
                     },
                     shape = PillShape,

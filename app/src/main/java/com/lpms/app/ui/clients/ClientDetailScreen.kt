@@ -1,7 +1,6 @@
 package com.lpms.app.ui.clients
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,11 +33,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -172,7 +171,12 @@ fun ClientDetailScreen(
 
         val client = current.client
         val cases = current.cases
-        val primaryPhone = client.phone.ifBlank { client.alternatePhone }
+        val primaryPhone = if (client.phone.isNotBlank()) client.phone else client.alternatePhone
+        val primaryCountryCode = if (client.phone.isNotBlank()) {
+            client.phoneCountryCode
+        } else {
+            client.alternatePhoneCountryCode
+        }
 
         Box(
             modifier = Modifier
@@ -190,9 +194,8 @@ fun ClientDetailScreen(
                 item(key = "client_info_card") {
                     Card(
                         shape = CardCornerShape,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        colors = CardDefaults.cardColors(containerColor = moduleColors.tonalCardBg),
                         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.padding(20.dp)) {
@@ -234,7 +237,9 @@ fun ClientDetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     Button(
-                                        onClick = { ContactActions.dialPhone(context, primaryPhone) },
+                                        onClick = {
+                                            ContactActions.dialPhone(context, primaryPhone, primaryCountryCode)
+                                        },
                                         shape = PillShape,
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = purpleColors.content,
@@ -254,11 +259,13 @@ fun ClientDetailScreen(
                                         Text(stringResource(R.string.client_call))
                                     }
 
-                                    OutlinedButton(
-                                        onClick = { ContactActions.openWhatsApp(context, primaryPhone) },
+                                    FilledTonalButton(
+                                        onClick = {
+                                            ContactActions.openWhatsApp(context, primaryPhone, primaryCountryCode)
+                                        },
                                         shape = PillShape,
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                        colors = ButtonDefaults.outlinedButtonColors(
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = purpleColors.container,
                                             contentColor = purpleColors.content,
                                         ),
                                         modifier = Modifier
@@ -281,8 +288,8 @@ fun ClientDetailScreen(
                             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                             Spacer(modifier = Modifier.height(12.dp))
 
-                            DetailFieldRow(stringResource(R.string.client_phone_label), client.phone)
-                            DetailFieldRow(stringResource(R.string.client_alt_phone_label), client.alternatePhone)
+                            DetailFieldRow(stringResource(R.string.client_phone_label), client.fullPhone)
+                            DetailFieldRow(stringResource(R.string.client_alt_phone_label), client.fullAlternatePhone)
                             DetailFieldRow(stringResource(R.string.client_email_label), client.email)
                             DetailFieldRow(stringResource(R.string.client_address_label), client.address)
                             DetailFieldRow(stringResource(R.string.client_notes_label), client.notes)
@@ -302,8 +309,7 @@ fun ClientDetailScreen(
                     item(key = "client_no_cases") {
                         Surface(
                             shape = CardCornerShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            color = moduleColors.tonalCardBg,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
@@ -330,12 +336,14 @@ fun ClientDetailScreen(
         val currentClient = detail!!.client
         AddEditClientSheet(
             editingClient = currentClient,
-            onSave = { name, phone, altPhone, email, address, notes ->
+            onSave = { name, phone, phoneCode, altPhone, altCode, email, address, notes ->
                 clientViewModel.saveClient(
                     id = currentClient.id,
                     name = name,
                     phone = phone,
+                    phoneCountryCode = phoneCode,
                     alternatePhone = altPhone,
+                    alternatePhoneCountryCode = altCode,
                     email = email,
                     address = address,
                     notes = notes,
@@ -414,9 +422,8 @@ private fun ClientLinkedCaseCard(
     Card(
         onClick = onClick,
         shape = CardCornerShape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = moduleColors.tonalCardBg),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("client_linked_case_${c.id}"),
@@ -437,16 +444,12 @@ private fun ClientLinkedCaseCard(
                 Surface(
                     shape = PillShape,
                     color = if (c.isDisposed) disposedStatus.container else activeStatus.container,
-                    border = BorderStroke(
-                        0.75.dp,
-                        if (c.isDisposed) disposedStatus.border else activeStatus.border,
-                    ),
                 ) {
                     Text(
                         text = c.status,
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = if (c.isDisposed) disposedStatus.content else activeStatus.content,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                     )
                 }
             }

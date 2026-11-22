@@ -1,7 +1,6 @@
 package com.lpms.app.ui.diary
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,10 +8,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -60,10 +61,12 @@ import com.example.ui.theme.PillShape
 import com.lpms.app.data.CaseDetailData
 import com.lpms.app.data.DiaryDate
 import com.lpms.app.data.DiaryEntry
+import com.lpms.app.data.DiaryStartMode
+import com.lpms.app.data.LpmsSettings
 import com.lpms.app.ui.cases.AddEditCaseSheet
 import kotlinx.coroutines.launch
 
-private const val QUICK_JUMP_FLIP_MS = 320
+private const val QUICK_JUMP_FLIP_MS = 360
 
 private sealed interface DatePickerTarget {
     data object JumpCalendar : DatePickerTarget
@@ -86,6 +89,8 @@ fun DiaryScreen(
     diaryViewModel: DiaryViewModel,
     initialDate: String? = null,
     instanceId: Long = 0L,
+    settings: LpmsSettings = LpmsSettings(),
+    onLastViewedDateChanged: (String) -> Unit = {},
     onNavigateBack: () -> Unit,
     onOpenCaseDetail: (Long) -> Unit,
     isDrawerOpen: Boolean = false,
@@ -101,17 +106,26 @@ fun DiaryScreen(
     val startIso = remember(instanceId, baseTodayIso, initialDate) {
         diaryViewModel.getDateForInstance(instanceId)
             ?: initialDate?.takeIf { it.isNotBlank() }
-            ?: baseTodayIso
+            ?: if (settings.diaryStartMode == DiaryStartMode.LAST_VIEWED) {
+                settings.lastViewedDiaryDate?.takeIf { it.isNotBlank() } ?: baseTodayIso
+            } else {
+                baseTodayIso
+            }
     }
 
-    val flipState = rememberBookFlipState(initialDate = startIso)
+    val flipState = rememberBookFlipState(
+        initialDate = startIso,
+        animationEnabled = settings.diaryPageFlipAnimation,
+        hapticEnabled = settings.diaryPageFlipHaptic,
+    )
     val focusManager = LocalFocusManager.current
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
 
-    // Remember active date for this Diary instance so returning from Case Detail opens the exact same page
+    // Remember active date for this Diary instance and persist last viewed date in Settings
     LaunchedEffect(instanceId, flipState.currentDate) {
         diaryViewModel.saveDateForInstance(instanceId, flipState.currentDate)
+        onLastViewedDateChanged(flipState.currentDate)
     }
 
     val datesWithCases by diaryViewModel.datesWithCases.collectAsStateWithLifecycle()
@@ -184,7 +198,8 @@ fun DiaryScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets.safeDrawing,
+        // Exclude IME from Scaffold insets so we apply imePadding() exactly ONCE on the diary body
+        contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.ime),
         topBar = {
             Column {
                 TopAppBar(
@@ -234,10 +249,6 @@ fun DiaryScreen(
                             onClick = { jumpToDate(DiaryDate.today()) },
                             shape = PillShape,
                             color = amberColors.container,
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = amberColors.content.copy(alpha = 0.35f),
-                            ),
                             modifier = Modifier
                                 .padding(end = 4.dp)
                                 .testTag("today_button"),
@@ -286,9 +297,10 @@ fun DiaryScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .background(DiaryPageBg),
         ) {
-            // Fixed page header & mini calendar (never rotates; supports horizontal page-turn drag)
+            // Fixed page header & mini calendar (collapses to 1 compact line while keyboard is open)
             DiaryHeader(
                 headerInfo = headerInfo,
                 todayIso = baseTodayIso,
@@ -296,6 +308,8 @@ fun DiaryScreen(
                 onSelectDate = ::jumpToDate,
                 onPreviousDay = ::flipPreviousDay,
                 onNextDay = ::flipNextDay,
+                collapsed = isImeOpen,
+                showWeekNumber = settings.diaryShowWeekNumber,
                 modifier = Modifier.bookFlipDragZone(
                     state = flipState,
                     enabled = !isEditingCell,

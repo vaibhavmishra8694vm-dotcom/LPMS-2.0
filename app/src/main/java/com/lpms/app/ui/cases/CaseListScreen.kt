@@ -1,7 +1,6 @@
 package com.lpms.app.ui.cases
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -85,6 +84,8 @@ fun CaseListScreen(
     caseViewModel: CaseViewModel,
     onNavigateBack: () -> Unit,
     onCaseClick: (Long) -> Unit,
+    defaultCourt: String = "",
+    defaultCaseType: String = CaseType.CIVIL,
     isDrawerOpen: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -194,10 +195,6 @@ fun CaseListScreen(
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     tonalElevation = 0.dp,
                     shadowElevation = 0.dp,
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = if (isSearchFocused) skyColors.content else MaterialTheme.colorScheme.outline,
-                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp)
@@ -285,17 +282,12 @@ fun CaseListScreen(
                             },
                             shape = PillShape,
                             colors = FilterChipDefaults.filterChipColors(
-                                containerColor = MaterialTheme.colorScheme.surface,
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
                                 labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 selectedContainerColor = skyColors.container,
                                 selectedLabelColor = skyColors.content,
                             ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = selected,
-                                borderColor = MaterialTheme.colorScheme.outline,
-                                selectedBorderColor = skyColors.content.copy(alpha = 0.45f),
-                            ),
+                            border = null,
                             modifier = Modifier.testTag("filter_status_${value.lowercase()}"),
                         )
                     }
@@ -324,19 +316,14 @@ fun CaseListScreen(
                             },
                             shape = PillShape,
                             colors = FilterChipDefaults.filterChipColors(
-                                containerColor = MaterialTheme.colorScheme.surface,
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
                                 labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 selectedContainerColor = skyColors.container,
                                 selectedLabelColor = skyColors.content,
                                 selectedTrailingIconColor = skyColors.content,
                             ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = isTypeSelected,
-                                borderColor = MaterialTheme.colorScheme.outline,
-                                selectedBorderColor = skyColors.content.copy(alpha = 0.45f),
-                            ),
+                            border = null,
                             modifier = Modifier.testTag("filter_case_type"),
                         )
 
@@ -345,7 +332,6 @@ fun CaseListScreen(
                             onDismissRequest = { showTypeMenu = false },
                             shape = RoundedCornerShape(18.dp),
                             containerColor = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         ) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.filter_all_types)) },
@@ -431,6 +417,8 @@ fun CaseListScreen(
             initialNextHearingDate = null,
             clients = clients,
             datesWithCases = datesWithCases,
+            defaultCourt = defaultCourt,
+            defaultCaseType = defaultCaseType,
             accentColors = skyColors,
             onQuickCreateClient = caseViewModel::quickCreateClient,
             onSave = { clientId, caseNo, court, caseType, petitioner, respondent, ourSide, filingDate, nextHearingDate, stage, status, disposalDate, notes, syncNextHearing ->
@@ -470,9 +458,8 @@ private fun CaseSummaryCard(
     Card(
         onClick = onClick,
         shape = CardCornerShape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = moduleColors.tonalCardBg),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("case_card_${c.id}"),
@@ -494,7 +481,6 @@ private fun CaseSummaryCard(
                     Surface(
                         shape = PillShape,
                         color = MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline),
                     ) {
                         Text(
                             text = c.caseType,
@@ -507,10 +493,6 @@ private fun CaseSummaryCard(
                     Surface(
                         shape = PillShape,
                         color = if (c.isDisposed) disposedStatus.container else activeStatus.container,
-                        border = BorderStroke(
-                            0.75.dp,
-                            if (c.isDisposed) disposedStatus.border else activeStatus.border,
-                        ),
                     ) {
                         Text(
                             text = c.status,

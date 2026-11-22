@@ -3,7 +3,6 @@ package com.lpms.app.ui.screens
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -71,6 +70,7 @@ import java.util.Calendar
 fun HomeScreen(
     profile: AdvocateProfileEntity?,
     caseViewModel: CaseViewModel,
+    showDisposedInSearch: Boolean = true,
     onCompleteProfileClick: () -> Unit,
     onEditCardClick: () -> Unit,
     onCaseDiaryClick: () -> Unit,
@@ -124,11 +124,12 @@ fun HomeScreen(
                 onQueryChange = { globalQuery = it },
                 cases = allCases,
                 clients = allClients,
+                showDisposedCases = showDisposedInSearch,
                 onCaseSelected = onOpenCaseDetail,
                 onClientSelected = onOpenClientDetail,
             )
 
-            // 3. Digital Business Card widget
+            // 3. Digital Business Card widget (single-face)
             HomeBusinessCard(
                 profile = profile,
                 onCompleteProfileClick = onCompleteProfileClick,
@@ -140,17 +141,17 @@ fun HomeScreen(
                 },
                 onCallClick = {
                     if (profile != null && profile.mobile.isNotBlank()) {
-                        ContactActions.dialPhone(context, profile.mobile)
+                        ContactActions.dialPhone(context, profile.mobile, profile.mobileCountryCode)
                     }
                 },
                 onWhatsAppClick = {
                     if (profile != null && profile.mobile.isNotBlank()) {
-                        ContactActions.openWhatsApp(context, profile.mobile)
+                        ContactActions.openWhatsApp(context, profile.mobile, profile.mobileCountryCode)
                     }
                 },
             )
 
-            // 4. Quick access section: single compact row of 3 equal-width flat 24dp cards
+            // 4. Quick access section: single compact row of 3 equal-width flat borderless 24dp cards
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -222,6 +223,7 @@ private fun QuickAccessModuleCard(
     testTag: String,
     modifier: Modifier = Modifier,
 ) {
+    val moduleColors = AppTheme.moduleColors
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
@@ -232,9 +234,9 @@ private fun QuickAccessModuleCard(
     )
     val containerColor by animateColorAsState(
         targetValue = if (isPressed) {
-            MaterialTheme.colorScheme.surfaceVariant
+            moduleColors.quickAccessCardBg.copy(alpha = 0.8f)
         } else {
-            MaterialTheme.colorScheme.surface
+            moduleColors.quickAccessCardBg
         },
         animationSpec = tween(durationMillis = 90),
         label = "quick_access_card_bg",
@@ -245,7 +247,6 @@ private fun QuickAccessModuleCard(
         color = containerColor,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = modifier
             .height(98.dp)
             .graphicsLayer {

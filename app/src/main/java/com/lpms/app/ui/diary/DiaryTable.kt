@@ -4,18 +4,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -35,6 +37,8 @@ import com.example.ui.theme.LoraFontFamily
 import com.lpms.app.data.CaseEntity
 import com.lpms.app.data.DiaryDateHeaderInfo
 import com.lpms.app.data.DiaryEntry
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val DEFAULT_ROW_COUNT = 20
 
@@ -53,6 +57,9 @@ fun DiaryTable(
     onRowFocusChanged: (rowIndex: Int, focused: Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
+    val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+
     val rowMap = remember(entries) {
         val map = LinkedHashMap<Int, DiaryEntry>()
         entries.forEach { entry ->
@@ -69,10 +76,11 @@ fun DiaryTable(
     val totalRowCount = maxOf(DEFAULT_ROW_COUNT, maxOccupiedIndex + 3)
 
     LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(bottom = 72.dp),
         modifier = modifier
             .fillMaxSize()
             .background(DiaryPageBg)
-            .imePadding()
             .testTag("diary_table_${headerInfo.isoDate}"),
     ) {
         item(key = "table_header_${headerInfo.isoDate}") {
@@ -110,6 +118,25 @@ fun DiaryTable(
                 flushSaveTrigger = flushSaveTrigger,
                 onCellFocusChanged = { focused ->
                     onRowFocusChanged(rowIndex, focused)
+                    if (focused) {
+                        coroutineScope.launch {
+                            delay(200)
+                            val itemIndex = rowIndex + 1 // +1 for table header item
+                            val visible = listState.layoutInfo.visibleItemsInfo
+                            val targetInfo = visible.firstOrNull { it.index == itemIndex }
+                            val viewportHeight = listState.layoutInfo.viewportEndOffset -
+                                listState.layoutInfo.viewportStartOffset
+                            val needsScroll = targetInfo == null ||
+                                targetInfo.offset < 0 ||
+                                targetInfo.offset + targetInfo.size > (viewportHeight * 0.78f).toInt()
+                            if (needsScroll) {
+                                listState.animateScrollToItem(
+                                    index = itemIndex,
+                                    scrollOffset = -(viewportHeight / 6).coerceAtLeast(0),
+                                )
+                            }
+                        }
+                    }
                 },
                 modifier = Modifier.padding(horizontal = 6.dp),
             )

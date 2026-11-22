@@ -5,7 +5,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -63,6 +62,7 @@ fun GlobalSearchBar(
     onQueryChange: (String) -> Unit,
     cases: List<CaseListItem>,
     clients: List<ClientEntity>,
+    showDisposedCases: Boolean = true,
     onCaseSelected: (Long) -> Unit,
     onClientSelected: (Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -72,12 +72,13 @@ fun GlobalSearchBar(
     var isFocused by remember { mutableStateOf(false) }
 
     val trimmed = query.trim().lowercase()
-    val matchedCases = remember(trimmed, cases) {
+    val matchedCases = remember(trimmed, cases, showDisposedCases) {
         if (trimmed.isEmpty()) {
             emptyList()
         } else {
             cases.filter { item ->
                 val c = item.caseEntity
+                if (!showDisposedCases && c.isDisposed) return@filter false
                 c.caseNumber.lowercase().contains(trimmed) ||
                     c.displayParties.lowercase().contains(trimmed) ||
                     c.parties.lowercase().contains(trimmed) ||
@@ -94,6 +95,7 @@ fun GlobalSearchBar(
             clients.filter { client ->
                 client.name.lowercase().contains(trimmed) ||
                     client.phone.lowercase().contains(trimmed) ||
+                    client.fullPhone.lowercase().contains(trimmed) ||
                     client.alternatePhone.lowercase().contains(trimmed) ||
                     client.email.lowercase().contains(trimmed)
             }.take(6)
@@ -106,14 +108,6 @@ fun GlobalSearchBar(
             color = MaterialTheme.colorScheme.surfaceVariant,
             tonalElevation = 0.dp,
             shadowElevation = 0.dp,
-            border = BorderStroke(
-                width = 1.dp,
-                color = if (isFocused) {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.32f)
-                } else {
-                    MaterialTheme.colorScheme.outline
-                },
-            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp),
@@ -186,10 +180,9 @@ fun GlobalSearchBar(
         ) {
             Surface(
                 shape = CardCornerShape,
-                color = MaterialTheme.colorScheme.surface,
+                color = moduleColors.tonalCardBg,
                 tonalElevation = 0.dp,
                 shadowElevation = 0.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 10.dp)
@@ -349,7 +342,7 @@ fun GlobalSearchBar(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                        val contactInfo = client.phone.ifBlank { client.email }
+                                        val contactInfo = client.fullPhone.ifBlank { client.email }
                                         if (contactInfo.isNotBlank()) {
                                             Text(
                                                 text = contactInfo,

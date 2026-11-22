@@ -1,6 +1,5 @@
 package com.lpms.app.ui.research
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,7 +26,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -87,12 +85,7 @@ fun EmojiPickerSheet(
                     val isSelected = emoji == selectedEmoji
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = if (isSelected) researchColors.container else Color.Transparent,
-                        border = if (isSelected) {
-                            BorderStroke(1.5.dp, researchColors.content)
-                        } else {
-                            BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
-                        },
+                        color = if (isSelected) researchColors.container else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
                         modifier = Modifier
                             .size(56.dp)
                             .clip(RoundedCornerShape(16.dp))

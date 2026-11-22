@@ -20,4 +20,7 @@ interface ProfileDao {
 
     @Query("UPDATE advocate_profile SET selectedTemplate = :templateId WHERE id = 1")
     suspend fun updateSelectedTemplate(templateId: String)
+
+    @Query("DELETE FROM advocate_profile")
+    suspend fun deleteProfile()
 }

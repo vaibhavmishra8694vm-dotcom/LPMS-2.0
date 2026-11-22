@@ -9,10 +9,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -67,6 +65,7 @@ import com.example.R
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.PillShape
 import com.lpms.app.data.AdvocateProfileEntity
+import com.lpms.app.data.LpmsSettings
 import com.lpms.app.navigation.MainTab
 import com.lpms.app.ui.cases.CaseFilesScreen
 import com.lpms.app.ui.cases.CaseViewModel
@@ -80,6 +79,7 @@ fun MainScaffold(
     selectedTab: MainTab,
     onSelectTab: (MainTab) -> Unit,
     profile: AdvocateProfileEntity?,
+    settings: LpmsSettings = LpmsSettings(),
     caseViewModel: CaseViewModel,
     notebookViewModel: NotebookViewModel,
     onOpenDrawer: () -> Unit,
@@ -322,6 +322,7 @@ fun MainScaffold(
                     onClientsClick = onClientsClick,
                     onOpenCaseDetail = onOpenCaseDetail,
                     onOpenClientDetail = onOpenClientDetail,
+                    showDisposedInSearch = settings.showDisposedInSearch,
                     scrollState = homeScrollState,
                 )
 
@@ -331,6 +332,8 @@ fun MainScaffold(
                     onOpenCaseDetail = onOpenCaseDetail,
                     showAddSheet = showAddCaseFileSheet,
                     onDismissAddSheet = { showAddCaseFileSheet = false },
+                    defaultCourt = settings.defaultCourt,
+                    defaultCaseType = settings.defaultCaseType,
                     listState = caseFilesListState,
                 )
 
@@ -376,8 +379,7 @@ private fun ProfileAvatarButton(
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline), CircleShape),
+                .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
             if (photoImage != null) {

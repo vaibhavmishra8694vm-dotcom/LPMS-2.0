@@ -46,6 +46,12 @@ interface ClientDao {
     @Update
     suspend fun updateClient(client: ClientEntity)
 
+    @Query("SELECT * FROM clients ORDER BY id ASC")
+    suspend fun getAllClientsOnce(): List<ClientEntity>
+
     @Query("DELETE FROM clients WHERE id = :clientId")
     suspend fun deleteClientById(clientId: Long)
+
+    @Query("DELETE FROM clients")
+    suspend fun deleteAllClients()
 }

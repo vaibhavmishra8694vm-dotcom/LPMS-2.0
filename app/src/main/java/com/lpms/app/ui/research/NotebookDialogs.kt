@@ -1,6 +1,5 @@
 package com.lpms.app.ui.research
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,10 +17,9 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +36,7 @@ import com.example.R
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.CardCornerShape
 import com.example.ui.theme.PillShape
+import com.lpms.app.ui.components.lpmsTonalTextFieldColors
 
 @Composable
 fun NotebookActionsDropdown(
@@ -54,7 +53,6 @@ fun NotebookActionsDropdown(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(18.dp),
         containerColor = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     ) {
         DropdownMenuItem(
             text = {
@@ -147,7 +145,7 @@ fun RenameNotebookDialog(
             )
         },
         text = {
-            OutlinedTextField(
+            TextField(
                 value = title,
                 onValueChange = { title = it },
                 placeholder = {
@@ -162,11 +160,7 @@ fun RenameNotebookDialog(
                 keyboardActions = KeyboardActions(
                     onDone = { onConfirm(title) },
                 ),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = researchColors.content,
-                    cursorColor = researchColors.content,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                ),
+                colors = lpmsTonalTextFieldColors(accentColor = researchColors.content),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("rename_notebook_field"),

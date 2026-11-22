@@ -29,6 +29,8 @@ data class LpmsModuleColors(
     val statusActive: StatusColorSet,
     val statusDisposed: StatusColorSet,
     val destructive: StatusColorSet,
+    val quickAccessCardBg: Color,
+    val tonalCardBg: Color,
 )
 
 val LightModuleColors = LpmsModuleColors(
@@ -77,6 +79,8 @@ val LightModuleColors = LpmsModuleColors(
         content = Color(0xFFC5221F),
         border = Color(0xFFF6AEA9),
     ),
+    quickAccessCardBg = Color(0xFFF1F3F4),
+    tonalCardBg = Color(0xFFF3F5F7),
 )
 
 val DarkModuleColors = LpmsModuleColors(
@@ -125,6 +129,24 @@ val DarkModuleColors = LpmsModuleColors(
         content = Color(0xFFF28B82),
         border = Color(0xFF6E2C28),
     ),
+    quickAccessCardBg = Color(0xFF1B1B1D),
+    tonalCardBg = Color(0xFF1B1B1D),
+)
+
+val LightMonochromeModuleColors = LightModuleColors.copy(
+    diary = LightModuleColors.homeNav,
+    caseFiles = LightModuleColors.homeNav,
+    clients = LightModuleColors.homeNav,
+    research = LightModuleColors.homeNav,
+    caseList = LightModuleColors.homeNav,
+)
+
+val DarkMonochromeModuleColors = DarkModuleColors.copy(
+    diary = DarkModuleColors.homeNav,
+    caseFiles = DarkModuleColors.homeNav,
+    clients = DarkModuleColors.homeNav,
+    research = DarkModuleColors.homeNav,
+    caseList = DarkModuleColors.homeNav,
 )
 
 val LocalModuleColors = staticCompositionLocalOf { LightModuleColors }

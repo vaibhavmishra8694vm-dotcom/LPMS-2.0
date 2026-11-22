@@ -2,6 +2,8 @@ package com.lpms.app.ui.diary
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -45,11 +48,19 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private const val BUTTON_FLIP_DURATION_MS = 450
-private const val JUMP_FLIP_DURATION_MS = 320
+private const val BUTTON_FLIP_DURATION_MS = 500
 private const val DRAG_COMMIT_THRESHOLD = 0.35f
-private const val FLING_VELOCITY_THRESHOLD_PX = 550f
+private const val FLING_VELOCITY_THRESHOLD_PX = 520f
 private const val HORIZONTAL_AXIS_RATIO = 1.6f
+private const val CAMERA_DISTANCE_MULTIPLIER = 16f
+
+private val PaperBackGradientColors = listOf(
+    Color(0xFFE7E9EE),
+    Color(0xFFF6F7F9),
+    Color(0xFFFFFFFF),
+    Color(0xFFF2F3F6),
+    Color(0xFFE3E6EC),
+)
 
 enum class FlipDirection {
     FORWARD,
@@ -67,12 +78,17 @@ class BookFlipState(
     initialDate: String,
     private val scope: CoroutineScope,
     private val haptic: HapticFeedback,
+    animationEnabled: Boolean = true,
+    hapticEnabled: Boolean = true,
 ) {
     var currentDate by mutableStateOf(initialDate)
         private set
 
     var activeSession by mutableStateOf<FlipSession?>(null)
         private set
+
+    var animationEnabled: Boolean = animationEnabled
+    var hapticEnabled: Boolean = hapticEnabled
 
     val angle = Animatable(0f)
 
@@ -113,8 +129,23 @@ class BookFlipState(
         durationMs: Int = BUTTON_FLIP_DURATION_MS,
     ) {
         if (targetDate == currentDate && activeSession == null) return
+
+        if (!animationEnabled) {
+            animationJob?.cancel()
+            animationJob = null
+            isDragging = false
+            activeSession = null
+            currentDate = targetDate
+            scope.launch {
+                angle.snapTo(0f)
+            }
+            if (hapticEnabled) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+            return
+        }
+
         if (activeSession != null && !isDragging) {
-            // Finish any running animation cleanly before starting a new jump
             animationJob?.cancel()
             activeSession?.let { pending ->
                 currentDate = pending.toDate
@@ -151,6 +182,26 @@ class BookFlipState(
                     easing = FastOutSlowInEasing,
                 ),
             )
+            // Subtle physical page-settle spring bounce at the end of the turn
+            if (direction == FlipDirection.BACKWARD) {
+                angle.snapTo(-4.5f)
+                angle.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                )
+            } else {
+                angle.snapTo(-175.5f)
+                angle.animateTo(
+                    targetValue = -180f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                )
+            }
             completeFlip(session.toDate)
         }
     }
@@ -217,6 +268,18 @@ class BookFlipState(
         }
         val shouldComplete = progress > DRAG_COMMIT_THRESHOLD || isFastFlingInDirection
 
+        if (!animationEnabled) {
+            animationJob?.cancel()
+            animationJob = scope.launch {
+                if (shouldComplete) {
+                    completeFlip(session.toDate)
+                } else {
+                    cancelFlip()
+                }
+            }
+            return
+        }
+
         val targetAngle = when {
             shouldComplete && session.direction == FlipDirection.FORWARD -> -180f
             shouldComplete && session.direction == FlipDirection.BACKWARD -> 0f
@@ -224,21 +287,40 @@ class BookFlipState(
             else -> -180f
         }
 
-        val remainingFraction = (abs(targetAngle - currentAngle) / 180f).coerceIn(0.15f, 1f)
-        val duration = (BUTTON_FLIP_DURATION_MS * remainingFraction).roundToInt().coerceIn(140, BUTTON_FLIP_DURATION_MS)
-
         animationJob?.cancel()
         animationJob = scope.launch {
-            angle.animateTo(
-                targetValue = targetAngle,
-                animationSpec = tween(
-                    durationMillis = duration,
-                    easing = FastOutSlowInEasing,
-                ),
-            )
             if (shouldComplete) {
+                val remainingFraction = (abs(targetAngle - currentAngle) / 180f).coerceIn(0.15f, 1f)
+                val duration = (BUTTON_FLIP_DURATION_MS * remainingFraction)
+                    .roundToInt()
+                    .coerceIn(150, BUTTON_FLIP_DURATION_MS)
+                angle.animateTo(
+                    targetValue = targetAngle,
+                    animationSpec = tween(
+                        durationMillis = duration,
+                        easing = FastOutSlowInEasing,
+                    ),
+                )
+                // Gentle settle bounce at completion
+                val bounceStart = if (targetAngle == 0f) -3.5f else -176.5f
+                angle.snapTo(bounceStart)
+                angle.animateTo(
+                    targetValue = targetAngle,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                )
                 completeFlip(session.toDate)
             } else {
+                // Spring back smoothly when drag did not reach 35% threshold
+                angle.animateTo(
+                    targetValue = targetAngle,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                )
                 cancelFlip()
             }
         }
@@ -251,27 +333,42 @@ class BookFlipState(
     private suspend fun completeFlip(newDate: String) {
         currentDate = newDate
         activeSession = null
+        isDragging = false
         angle.snapTo(0f)
-        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (hapticEnabled) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
     }
 
     private suspend fun cancelFlip() {
         activeSession = null
+        isDragging = false
         angle.snapTo(0f)
     }
 }
 
 @Composable
-fun rememberBookFlipState(initialDate: String): BookFlipState {
+fun rememberBookFlipState(
+    initialDate: String,
+    animationEnabled: Boolean = true,
+    hapticEnabled: Boolean = true,
+): BookFlipState {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    return remember(scope, haptic) {
+    val state = remember(scope, haptic) {
         BookFlipState(
             initialDate = initialDate,
             scope = scope,
             haptic = haptic,
+            animationEnabled = animationEnabled,
+            hapticEnabled = hapticEnabled,
         )
     }
+    SideEffect {
+        state.animationEnabled = animationEnabled
+        state.hapticEnabled = hapticEnabled
+    }
+    return state
 }
 
 /**
@@ -338,7 +435,7 @@ private fun Modifier.clearlyHorizontalBookSwipe(
                 val absDx = abs(totalDx)
                 val absDy = abs(totalDy)
                 if (absDy > touchSlop && absDy >= absDx) {
-                    // Clearly vertical -> leave completely untouched for LazyColumn scroll
+                    // Clearly vertical -> leave untouched for LazyColumn vertical scroll
                     break
                 }
                 if (absDx > touchSlop && absDx > absDy * HORIZONTAL_AXIS_RATIO) {
@@ -360,8 +457,8 @@ private fun Modifier.clearlyHorizontalBookSwipe(
 }
 
 /**
- * Renders strictly ONE opaque white page when idle, and strictly TWO opaque white pages
- * during a left-hinged realistic page-turn flip (stopping front-face rendering at 90 degrees).
+ * Renders strictly ONE opaque white page when idle, and strictly TWO opaque white layers
+ * during a left-hinged 3D page-turn flip (with paper-textured back side past 90 degrees).
  */
 @Composable
 fun BookPageFlipContainer(
@@ -389,7 +486,7 @@ fun BookPageFlipContainer(
             ),
     ) {
         if (session == null) {
-            // Idle: ONLY ONE page layer in composition — zero overlays, zero shadows, zero rotation
+            // Idle: ONLY ONE opaque page layer — zero overlays, zero shadows, zero rotation
             key(state.currentDate) {
                 Box(
                     modifier = Modifier
@@ -416,10 +513,10 @@ fun BookPageFlipContainer(
                 session.toDate
             }
 
-            // Cast shadow on underneath page: smoothly rises then fades with sin(angle)
+            // Faint cast shadow on the underneath page, peaking at 90 degrees and fading cleanly to 0
             val castStrength = sin(Math.toRadians(absAngle.toDouble())).toFloat().coerceIn(0f, 1f)
 
-            // Layer 1 (Bottom): Opaque white destination/underneath page
+            // Layer 1 (Bottom): Opaque white destination / underneath page
             key(bottomDate) {
                 Box(
                     modifier = Modifier
@@ -434,68 +531,84 @@ fun BookPageFlipContainer(
                                 .fillMaxSize()
                                 .background(
                                     Brush.horizontalGradient(
-                                        0.0f to Color.Black.copy(alpha = 0.24f * castStrength),
-                                        0.35f to Color.Black.copy(alpha = 0.09f * castStrength),
-                                        0.72f to Color.Transparent,
-                                    )
+                                        0.0f to Color.Black.copy(alpha = 0.22f * castStrength),
+                                        0.32f to Color.Black.copy(alpha = 0.08f * castStrength),
+                                        0.68f to Color.Transparent,
+                                    ),
                                 ),
                         )
                     }
                 }
             }
 
-            // Layer 2 (Top): Turning page hinged at LEFT edge; ONLY drawn while abs(angle) < 90 degrees
-            if (absAngle < 90f) {
-                val foldStrength = (absAngle / 90f).coerceIn(0f, 1f)
-
-                key(topDate) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                rotationY = currentAngle
-                                transformOrigin = TransformOrigin(0f, 0.5f)
-                                cameraDistance = 14f * density
-                                clip = true
-                            }
-                            .background(DiaryPageBg),
-                    ) {
+            // Layer 2 (Top): Turning page hinged at LEFT edge (0..90 front face, 90..180 paper back face)
+            key(topDate) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            rotationY = currentAngle
+                            transformOrigin = TransformOrigin(0f, 0.5f)
+                            cameraDistance = CAMERA_DISTANCE_MULTIPLIER * density
+                            clip = true
+                        }
+                        .background(DiaryPageBg),
+                ) {
+                    if (absAngle < 90f) {
+                        val foldStrength = (absAngle / 90f).coerceIn(0f, 1f)
                         pageContent(topDate)
 
-                        // Soft shadow gradient on the turning page (darker near the left fold)
+                        // Soft shadow gradient on the turning page near the left fold
                         if (foldStrength > 0.005f) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .background(
                                         Brush.horizontalGradient(
-                                            0.0f to Color.Black.copy(alpha = 0.22f * foldStrength),
-                                            0.28f to Color.Black.copy(alpha = 0.08f * foldStrength),
-                                            0.85f to Color.Transparent,
+                                            0.0f to Color.Black.copy(alpha = 0.24f * foldStrength),
+                                            0.26f to Color.Black.copy(alpha = 0.09f * foldStrength),
+                                            0.82f to Color.Transparent,
                                             1.0f to Color.Black.copy(alpha = 0.06f * foldStrength),
-                                        )
+                                        ),
                                     ),
                             )
                         }
+                    } else {
+                        // Back side of the turning page (> 90 degrees): plain opaque white with light grey paper gradient
+                        val backShade = ((180f - absAngle) / 90f).coerceIn(0f, 1f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.horizontalGradient(colors = PaperBackGradientColors),
+                                )
+                                .background(
+                                    Brush.horizontalGradient(
+                                        0.0f to Color.Black.copy(alpha = 0.16f * backShade),
+                                        0.35f to Color.Transparent,
+                                        1.0f to Color.Black.copy(alpha = 0.06f * backShade),
+                                    ),
+                                ),
+                        )
                     }
                 }
             }
         }
 
-        // Dedicated left and right page margin swipe zones (do not block table typing or vertical scroll)
+        // Dedicated left and right page margin swipe zones (never interfere with table typing or vertical scroll)
         if (gesturesEnabled) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .fillMaxHeight()
-                    .width(14.dp)
+                    .width(16.dp)
                     .bookFlipDragZone(state = state, enabled = true),
             )
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight()
-                    .width(14.dp)
+                    .width(16.dp)
                     .bookFlipDragZone(state = state, enabled = true),
             )
         }

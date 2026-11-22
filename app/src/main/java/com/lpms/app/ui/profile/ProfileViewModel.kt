@@ -28,7 +28,11 @@ class ProfileViewModel(
         designation: String,
         barCouncilNo: String,
         mobile: String,
+        mobileCountryCode: String = "+91",
+        alternateMobile: String = "",
+        alternateMobileCountryCode: String = "+91",
         email: String,
+        website: String = "",
         officeAddress: String,
         photoPath: String?,
     ) {
@@ -38,7 +42,11 @@ class ProfileViewModel(
                 designation = designation,
                 barCouncilNo = barCouncilNo,
                 mobile = mobile,
+                mobileCountryCode = mobileCountryCode,
+                alternateMobile = alternateMobile,
+                alternateMobileCountryCode = alternateMobileCountryCode,
                 email = email,
+                website = website,
                 officeAddress = officeAddress,
                 photoPath = photoPath,
             )

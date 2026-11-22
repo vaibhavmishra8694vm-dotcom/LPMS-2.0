@@ -10,7 +10,15 @@ enum class BusinessCardTemplate(
     CLASSIC_NAVY("classic_navy", "Classic Navy"),
     IVORY_GOLD("ivory_gold", "Ivory & Gold"),
     CHAMBERS_CHARCOAL("chambers_charcoal", "Chambers Charcoal"),
-    MINIMAL_WHITE("minimal_white", "Minimal White");
+    MINIMAL_WHITE("minimal_white", "Minimal White"),
+    EMERALD_GOLD("emerald_gold", "Emerald & Gold"),
+    ROYAL_PURPLE("royal_purple", "Royal Purple"),
+    CHARCOAL_MINIMAL("charcoal_minimal", "Charcoal Minimal"),
+    SUNSET_GRADIENT("sunset_gradient", "Sunset Gradient"),
+    OCEAN_TEAL("ocean_teal", "Ocean Teal"),
+    CLASSIC_CREAM_SERIF("classic_cream_serif", "Classic Cream"),
+    BOLD_BLACK_WHITE("bold_black_white", "Bold B&W"),
+    ROSE_GOLD("rose_gold", "Rose Gold");
 
     companion object {
         fun fromId(id: String?): BusinessCardTemplate {
@@ -26,7 +34,11 @@ data class AdvocateProfileEntity(
     val designation: String = "",
     val barCouncilNo: String = "",
     val mobile: String = "",
+    val mobileCountryCode: String = "+91",
+    val alternateMobile: String = "",
+    val alternateMobileCountryCode: String = "+91",
     val email: String = "",
+    val website: String = "",
     val officeAddress: String = "",
     val photoPath: String? = null,
     val selectedTemplate: String = BusinessCardTemplate.CLASSIC_NAVY.id,
@@ -36,6 +48,12 @@ data class AdvocateProfileEntity(
 
     val template: BusinessCardTemplate
         get() = BusinessCardTemplate.fromId(selectedTemplate)
+
+    val fullMobile: String
+        get() = formatPhoneWithCountryCode(mobileCountryCode, mobile)
+
+    val fullAlternateMobile: String
+        get() = formatPhoneWithCountryCode(alternateMobileCountryCode, alternateMobile)
 
     val formattedAdvocateName: String
         get() {

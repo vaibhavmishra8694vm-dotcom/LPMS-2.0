@@ -1,6 +1,5 @@
 package com.lpms.app.ui.cases
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,13 +26,13 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
@@ -132,7 +131,6 @@ fun FilterSortSheet(
             Surface(
                 shape = CardCornerShape,
                 color = MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -238,14 +236,7 @@ fun FilterSortSheet(
                             selectedLabelColor = tealColors.content,
                             selectedLeadingIconColor = tealColors.content,
                         ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = isSelected,
-                            borderColor = MaterialTheme.colorScheme.outline,
-                            selectedBorderColor = tealColors.content.copy(alpha = 0.45f),
-                            borderWidth = 1.dp,
-                            selectedBorderWidth = 1.dp,
-                        ),
+                        border = null,
                         modifier = Modifier.testTag("filter_type_chip_${caseType.lowercase()}"),
                     )
                 }
@@ -268,7 +259,6 @@ fun FilterSortSheet(
                     onDismissRequest = { showCourtMenu = false },
                     shape = RoundedCornerShape(18.dp),
                     containerColor = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 ) {
                     DropdownMenuItem(
                         text = {
@@ -321,7 +311,6 @@ fun FilterSortSheet(
                     onDismissRequest = { showClientMenu = false },
                     shape = RoundedCornerShape(18.dp),
                     containerColor = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 ) {
                     DropdownMenuItem(
                         text = {
@@ -364,7 +353,7 @@ fun FilterSortSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = {
                         draftSort = CaseSortOption.RECENTLY_UPDATED
                         draftTypes = emptySet()
@@ -373,8 +362,10 @@ fun FilterSortSheet(
                         onReset()
                     },
                     shape = PillShape,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -424,11 +415,7 @@ private fun FilterDropdownField(
     val shape = RoundedCornerShape(18.dp)
     Surface(
         shape = shape,
-        color = if (isSelected) tealColors.container.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isSelected) tealColors.content.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline,
-        ),
+        color = if (isSelected) tealColors.container.copy(alpha = 0.65f) else MaterialTheme.colorScheme.surfaceVariant,
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 54.dp)

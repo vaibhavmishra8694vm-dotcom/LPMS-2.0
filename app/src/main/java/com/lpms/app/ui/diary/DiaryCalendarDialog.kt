@@ -1,8 +1,6 @@
 package com.lpms.app.ui.diary
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,7 +74,6 @@ fun DiaryCalendarDialog(
             shape = CardCornerShape,
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 0.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 380.dp)
@@ -202,11 +199,7 @@ fun DiaryCalendarDialog(
                                             .then(
                                                 when {
                                                     isSelected -> Modifier.background(accentColors.content)
-                                                    isToday -> Modifier.border(
-                                                        width = 1.5.dp,
-                                                        color = accentColors.content,
-                                                        shape = CircleShape,
-                                                    )
+                                                    isToday -> Modifier.background(accentColors.container)
                                                     else -> Modifier
                                                 }
                                             )

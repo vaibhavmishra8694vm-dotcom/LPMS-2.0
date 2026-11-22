@@ -2,7 +2,6 @@ package com.lpms.app.ui.research
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -328,7 +327,6 @@ private fun SortNotebooksMenu(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(18.dp),
         containerColor = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     ) {
         options.forEach { (order, labelRes, tag) ->
             val isSelected = order == selectedOrder

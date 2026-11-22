@@ -98,7 +98,9 @@ class DiaryViewModel(
     fun quickCreateClient(
         name: String,
         phone: String,
+        phoneCountryCode: String = "+91",
         alternatePhone: String,
+        alternatePhoneCountryCode: String = "+91",
         email: String,
         address: String,
         notes: String,
@@ -109,7 +111,9 @@ class DiaryViewModel(
             val newId = repository.saveClient(
                 name = name,
                 phone = phone,
+                phoneCountryCode = phoneCountryCode,
                 alternatePhone = alternatePhone,
+                alternatePhoneCountryCode = alternatePhoneCountryCode,
                 email = email,
                 address = address,
                 notes = notes,

@@ -1,11 +1,13 @@
 package com.lpms.app.ui.profile
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -17,6 +19,11 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,28 +32,27 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,11 +64,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
-import com.example.ui.theme.CardCornerShape
+import com.example.ui.theme.AppTheme
 import com.example.ui.theme.PillShape
 import com.lpms.app.data.AdvocateProfileEntity
 import com.lpms.app.data.BusinessCardTemplate
 import com.lpms.app.util.BusinessCardExporter
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,11 +83,35 @@ fun BusinessCardScreen(
     BackHandler(enabled = !isDrawerOpen, onBack = onNavigateBack)
 
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val moduleColors = AppTheme.moduleColors
     val savedProfile by profileViewModel.profile.collectAsStateWithLifecycle()
-    var isFlipped by rememberSaveable { mutableStateOf(false) }
 
     val displayProfile = savedProfile ?: AdvocateProfileEntity()
-    val selectedTemplate = displayProfile.template
+    val templates = remember { BusinessCardTemplate.entries }
+    val savedIndex = remember(displayProfile.template) {
+        templates.indexOf(displayProfile.template).coerceAtLeast(0)
+    }
+
+    val pagerState = rememberPagerState(
+        initialPage = savedIndex,
+        pageCount = { templates.size },
+    )
+    val swatchListState = rememberLazyListState()
+
+    // Save selected template automatically as the user swipes through templates
+    LaunchedEffect(pagerState.settledPage) {
+        val currentTemplate = templates.getOrNull(pagerState.settledPage) ?: return@LaunchedEffect
+        if (currentTemplate != displayProfile.template) {
+            profileViewModel.selectTemplate(currentTemplate)
+        }
+        swatchListState.animateScrollToItem(pagerState.settledPage)
+    }
+
+    val activeTemplate = templates.getOrElse(pagerState.currentPage) { displayProfile.template }
+    val previewProfile = remember(displayProfile, activeTemplate) {
+        displayProfile.copy(selectedTemplate = activeTemplate.id)
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -148,228 +179,190 @@ fun BusinessCardScreen(
                     .fillMaxWidth()
                     .widthIn(max = 640.dp)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                    .padding(vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                // Live preview using the exact same BusinessCardView composable as Home
-                BusinessCardView(
-                    profile = displayProfile,
-                    template = selectedTemplate,
-                    isFlipped = isFlipped,
-                    onToggleFlip = { isFlipped = !isFlipped },
-                    onLongPress = {
-                        if (!displayProfile.isEmpty) {
-                            BusinessCardExporter.shareBusinessCardPng(context, displayProfile)
-                        }
-                    },
-                    modifier = Modifier.testTag("business_card_preview"),
-                )
-
-                // Front / Back toggle pill chips
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    FilterChip(
-                        selected = !isFlipped,
-                        onClick = { isFlipped = false },
-                        label = { Text(stringResource(R.string.card_front_label)) },
-                        shape = PillShape,
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = !isFlipped,
-                            borderColor = MaterialTheme.colorScheme.outline,
-                            selectedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
-                        ),
-                        modifier = Modifier.testTag("card_toggle_front"),
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    FilterChip(
-                        selected = isFlipped,
-                        onClick = { isFlipped = true },
-                        label = { Text(stringResource(R.string.card_back_label)) },
-                        shape = PillShape,
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = isFlipped,
-                            borderColor = MaterialTheme.colorScheme.outline,
-                            selectedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
-                        ),
-                        modifier = Modifier.testTag("card_toggle_back"),
+                // Swipeable live preview across all 12 single-face templates
+                HorizontalPager(
+                    state = pagerState,
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    pageSpacing = 14.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("business_card_pager"),
+                ) { page ->
+                    val pageTemplate = templates[page]
+                    BusinessCardView(
+                        profile = displayProfile,
+                        template = pageTemplate,
+                        onLongPress = {
+                            if (!displayProfile.isEmpty) {
+                                BusinessCardExporter.shareBusinessCardPng(
+                                    context,
+                                    displayProfile.copy(selectedTemplate = pageTemplate.id),
+                                )
+                            }
+                        },
+                        modifier = Modifier.testTag("business_card_preview_${pageTemplate.id}"),
                     )
                 }
 
-                // Template picker grid
-                Text(
-                    text = stringResource(R.string.card_choose_template),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                // Current template title & swipe hint
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = activeTemplate.displayName,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.testTag("active_template_name"),
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "${pagerState.currentPage + 1} / ${templates.size} · ${stringResource(R.string.card_swipe_hint)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
 
-                val templates = BusinessCardTemplate.entries
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    templates.chunked(2).forEach { rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                // Horizontal template picker swatches
+                LazyRow(
+                    state = swatchListState,
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    itemsIndexed(templates, key = { _, item -> item.id }) { index, template ->
+                        TemplateSwatchCard(
+                            template = template,
+                            selected = index == pagerState.currentPage,
+                            cardBg = moduleColors.tonalCardBg,
+                            onSelect = {
+                                profileViewModel.selectTemplate(template)
+                                coroutineScope.launch {
+                                    pagerState.animateScrollToPage(index)
+                                }
+                            },
+                        )
+                    }
+                }
+
+                // Action buttons: Share PNG & Export PDF
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Button(
+                        onClick = {
+                            if (displayProfile.isEmpty) {
+                                onEditProfile()
+                            } else {
+                                BusinessCardExporter.shareBusinessCardPng(context, previewProfile)
+                            }
+                        },
+                        shape = PillShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("share_card_png_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (displayProfile.isEmpty) Icons.Rounded.Edit else Icons.Rounded.Share,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = if (displayProfile.isEmpty) {
+                                stringResource(R.string.card_complete_profile)
+                            } else {
+                                stringResource(R.string.card_share_png)
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+
+                    if (!displayProfile.isEmpty) {
+                        FilledTonalButton(
+                            onClick = {
+                                BusinessCardExporter.shareBusinessCardPdf(context, previewProfile)
+                            },
+                            shape = PillShape,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("share_card_pdf_button"),
                         ) {
-                            rowItems.forEach { template ->
-                                TemplateOptionCard(
-                                    template = template,
-                                    selected = template == selectedTemplate,
-                                    onSelect = { profileViewModel.selectTemplate(template) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            if (rowItems.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.PictureAsPdf,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = stringResource(R.string.card_export_pdf),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Button(
-                    onClick = {
-                        if (displayProfile.isEmpty) {
-                            onEditProfile()
-                        } else {
-                            BusinessCardExporter.shareBusinessCardPng(context, displayProfile)
-                        }
-                    },
-                    shape = PillShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("share_card_png_button"),
-                ) {
-                    Icon(
-                        imageVector = if (displayProfile.isEmpty) Icons.Rounded.Edit else Icons.Rounded.Share,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = if (displayProfile.isEmpty) {
-                            stringResource(R.string.card_complete_profile)
-                        } else {
-                            stringResource(R.string.card_share_png)
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
+                Spacer(modifier = Modifier.height(12.dp))
             }
         }
     }
 }
 
 @Composable
-private fun TemplateOptionCard(
+private fun TemplateSwatchCard(
     template: BusinessCardTemplate,
     selected: Boolean,
+    cardBg: androidx.compose.ui.graphics.Color,
     onSelect: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    val palette = businessCardPalette(template)
+    val palette = remember(template) { businessCardPalette(template) }
 
-    Card(
-        onClick = onSelect,
-        shape = CardCornerShape,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = BorderStroke(
-            width = if (selected) 2.dp else 1.dp,
-            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
-        ),
-        modifier = modifier.testTag("template_option_${template.id}"),
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else cardBg,
+        modifier = Modifier
+            .width(124.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onSelect)
+            .testTag("template_option_${template.id}"),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(palette.frontBg),
+                    .clip(RoundedCornerShape(12.dp)),
             ) {
-                if (template == BusinessCardTemplate.MINIMAL_WHITE) {
-                    Box(
-                        modifier = Modifier
-                            .width(5.dp)
-                            .height(54.dp)
-                            .background(palette.accent)
-                            .align(Alignment.CenterStart),
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .background(palette.accent)
-                            .align(Alignment.BottomCenter),
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(CircleShape)
-                            .background(palette.accent.copy(alpha = 0.85f)),
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .width(52.dp)
-                                .height(5.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(palette.frontText.copy(alpha = 0.9f)),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .width(34.dp)
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(palette.frontMuted.copy(alpha = 0.7f)),
-                        )
-                    }
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawTemplateBackground(template = template, palette = palette)
                 }
 
                 if (selected) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(6.dp)
+                            .padding(5.dp)
                             .size(20.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primary),
@@ -387,10 +380,14 @@ private fun TemplateOptionCard(
 
             Text(
                 text = template.displayName,
-                style = MaterialTheme.typography.labelLarge.copy(
+                style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 ),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

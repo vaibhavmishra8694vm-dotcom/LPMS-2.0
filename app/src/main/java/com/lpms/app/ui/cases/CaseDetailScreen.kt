@@ -1,7 +1,6 @@
 package com.lpms.app.ui.cases
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -41,16 +40,16 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -75,6 +74,7 @@ import com.example.ui.theme.CardCornerShape
 import com.example.ui.theme.PillShape
 import com.lpms.app.data.DiaryDate
 import com.lpms.app.data.HearingEntity
+import com.lpms.app.ui.components.lpmsTonalTextFieldColors
 import com.lpms.app.ui.diary.DiaryCalendarDialog
 import com.lpms.app.util.ContactActions
 
@@ -218,7 +218,6 @@ fun CaseDetailScreen(
                                 containerColor = tealColors.container,
                             ),
                             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                            border = BorderStroke(1.dp, tealColors.content.copy(alpha = 0.30f)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("case_next_hearing_banner"),
@@ -276,9 +275,8 @@ fun CaseDetailScreen(
                 item(key = "case_details_card") {
                     Card(
                         shape = CardCornerShape,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        colors = CardDefaults.cardColors(containerColor = moduleColors.tonalCardBg),
                         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.padding(20.dp)) {
@@ -297,10 +295,6 @@ fun CaseDetailScreen(
                                 Surface(
                                     shape = PillShape,
                                     color = if (c.isDisposed) disposedStatus.container else activeStatus.container,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (c.isDisposed) disposedStatus.border else activeStatus.border,
-                                    ),
                                 ) {
                                     Text(
                                         text = c.status,
@@ -348,11 +342,11 @@ fun CaseDetailScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                OutlinedButton(
+                                FilledTonalButton(
                                     onClick = { showEditSheet = true },
                                     shape = PillShape,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                    colors = ButtonDefaults.outlinedButtonColors(
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
                                         contentColor = MaterialTheme.colorScheme.onSurface,
                                     ),
                                     modifier = Modifier
@@ -370,12 +364,12 @@ fun CaseDetailScreen(
                                 }
 
                                 if (!c.isDisposed) {
-                                    OutlinedButton(
+                                    FilledTonalButton(
                                         onClick = { caseViewModel.markCaseDisposed(c.id) },
-                                        colors = ButtonDefaults.outlinedButtonColors(
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = destructiveColors.container,
                                             contentColor = destructiveColors.content,
                                         ),
-                                        border = BorderStroke(1.dp, destructiveColors.border),
                                         shape = PillShape,
                                         modifier = Modifier
                                             .weight(1f)
@@ -422,9 +416,8 @@ fun CaseDetailScreen(
                             }
                         },
                         shape = CardCornerShape,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        colors = CardDefaults.cardColors(containerColor = moduleColors.tonalCardBg),
                         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("case_detail_client_card"),
@@ -463,9 +456,9 @@ fun CaseDetailScreen(
                                         style = MaterialTheme.typography.titleMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
-                                    if (client.phone.isNotBlank()) {
+                                    if (client.fullPhone.isNotBlank()) {
                                         Text(
-                                            text = client.phone,
+                                            text = client.fullPhone,
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -479,10 +472,20 @@ fun CaseDetailScreen(
                                 }
                             }
 
-                            val clientPhone = client?.phone?.ifBlank { client.alternatePhone }.orEmpty()
+                            val hasPrimaryPhone = !client?.phone.isNullOrBlank()
+                            val clientPhone = if (hasPrimaryPhone) {
+                                client?.phone.orEmpty()
+                            } else {
+                                client?.alternatePhone.orEmpty()
+                            }
+                            val clientDialCode = if (hasPrimaryPhone) {
+                                client?.phoneCountryCode ?: "+91"
+                            } else {
+                                client?.alternatePhoneCountryCode ?: "+91"
+                            }
                             if (clientPhone.isNotBlank()) {
                                 IconButton(
-                                    onClick = { ContactActions.dialPhone(context, clientPhone) },
+                                    onClick = { ContactActions.dialPhone(context, clientPhone, clientDialCode) },
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .testTag("case_detail_call_client"),
@@ -538,7 +541,6 @@ fun CaseDetailScreen(
                         Surface(
                             shape = CardCornerShape,
                             color = MaterialTheme.colorScheme.surfaceVariant,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
@@ -682,12 +684,8 @@ private fun HearingTimelineCard(
     Card(
         onClick = onClick,
         shape = CardCornerShape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = moduleColors.tonalCardBg),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isDisposed) disposedStatus.border else MaterialTheme.colorScheme.outline,
-        ),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("hearing_history_item_${hearing.id}"),
@@ -744,7 +742,6 @@ private fun HearingTimelineCard(
                     Surface(
                         shape = PillShape,
                         color = if (isDisposed) disposedStatus.container else tealColors.container,
-                        border = if (isDisposed) BorderStroke(1.dp, disposedStatus.border) else null,
                     ) {
                         Text(
                             text = stageText,
@@ -814,12 +811,13 @@ private fun AddHearingDialog(
         title = { Text(stringResource(R.string.case_add_hearing)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val fieldColors = lpmsTonalTextFieldColors(accentColor = tealColors.content)
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
                         .clickable { activePicker = HearingDialogDateTarget.HEARING_DATE },
                 ) {
                     Row(
@@ -848,31 +846,33 @@ private fun AddHearingDialog(
                     }
                 }
 
-                OutlinedTextField(
+                TextField(
                     value = stage,
                     onValueChange = { stage = it },
                     label = { Text(stringResource(R.string.case_hearing_stage_label)) },
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                OutlinedTextField(
+                TextField(
                     value = proceedings,
                     onValueChange = { proceedings = it },
                     label = { Text(stringResource(R.string.case_hearing_proceedings_label)) },
                     minLines = 2,
                     maxLines = 4,
                     shape = RoundedCornerShape(16.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth(),
                 )
 
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
                         .clickable { activePicker = HearingDialogDateTarget.NEXT_DATE },
                 ) {
                     Row(

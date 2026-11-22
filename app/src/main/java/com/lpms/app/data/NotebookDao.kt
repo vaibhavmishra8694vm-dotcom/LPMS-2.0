@@ -29,4 +29,10 @@ interface NotebookDao {
 
     @Query("DELETE FROM notebooks WHERE id = :notebookId")
     suspend fun deleteById(notebookId: Long)
+
+    @Query("SELECT * FROM notebooks ORDER BY id ASC")
+    suspend fun getAllOnce(): List<Notebook>
+
+    @Query("DELETE FROM notebooks")
+    suspend fun deleteAll()
 }

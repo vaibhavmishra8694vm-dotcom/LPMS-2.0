@@ -1,7 +1,6 @@
 package com.lpms.app.ui.clients
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -173,10 +172,6 @@ fun ClientListScreen(
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     tonalElevation = 0.dp,
                     shadowElevation = 0.dp,
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = if (isSearchFocused) purpleColors.content else MaterialTheme.colorScheme.outline,
-                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -299,11 +294,13 @@ fun ClientListScreen(
     if (showAddSheet) {
         AddEditClientSheet(
             editingClient = null,
-            onSave = { name, phone, altPhone, email, address, notes ->
+            onSave = { name, phone, phoneCode, altPhone, altCode, email, address, notes ->
                 clientViewModel.saveClient(
                     name = name,
                     phone = phone,
+                    phoneCountryCode = phoneCode,
                     alternatePhone = altPhone,
+                    alternatePhoneCountryCode = altCode,
                     email = email,
                     address = address,
                     notes = notes,
@@ -328,9 +325,8 @@ private fun ClientListCard(
     Card(
         onClick = onClick,
         shape = CardCornerShape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = moduleColors.tonalCardBg),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("client_card_${client.id}"),
@@ -364,7 +360,7 @@ private fun ClientListCard(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
 
-                if (client.phone.isNotBlank()) {
+                if (client.fullPhone.isNotBlank()) {
                     Spacer(modifier = Modifier.height(2.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -375,7 +371,7 @@ private fun ClientListCard(
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = client.phone,
+                            text = client.fullPhone,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -388,26 +384,24 @@ private fun ClientListCard(
                     Surface(
                         shape = PillShape,
                         color = activeStatus.container,
-                        border = BorderStroke(0.75.dp, activeStatus.border),
                     ) {
                         Text(
                             text = "${item.activeCaseCount} Active",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = activeStatus.content,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                         )
                     }
 
                     Surface(
                         shape = PillShape,
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline),
+                        color = MaterialTheme.colorScheme.surface,
                     ) {
                         Text(
                             text = "${item.totalCaseCount} Total",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                         )
                     }
                 }

@@ -7,6 +7,9 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import com.lpms.app.data.AccentStyle
 
 private val LpmsLightColorScheme = lightColorScheme(
     primary = LightTextPrimary,
@@ -82,12 +85,28 @@ object AppTheme {
 @Composable
 fun LpmsTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    accentStyle: AccentStyle = AccentStyle.MULTICOLOUR,
+    textScale: Float = 1.0f,
     content: @Composable () -> Unit,
 ) {
     val colorScheme = if (darkTheme) LpmsDarkColorScheme else LpmsLightColorScheme
-    val moduleColors = if (darkTheme) DarkModuleColors else LightModuleColors
+    val moduleColors = when {
+        darkTheme && accentStyle == AccentStyle.MONOCHROME -> DarkMonochromeModuleColors
+        darkTheme -> DarkModuleColors
+        accentStyle == AccentStyle.MONOCHROME -> LightMonochromeModuleColors
+        else -> LightModuleColors
+    }
 
-    CompositionLocalProvider(LocalModuleColors provides moduleColors) {
+    val currentDensity = LocalDensity.current
+    val scaledDensity = Density(
+        density = currentDensity.density,
+        fontScale = currentDensity.fontScale * textScale,
+    )
+
+    CompositionLocalProvider(
+        LocalModuleColors provides moduleColors,
+        LocalDensity provides scaledDensity,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = LpmsTypography,

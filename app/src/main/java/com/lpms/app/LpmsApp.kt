@@ -12,6 +12,7 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -35,10 +36,12 @@ import com.lpms.app.ui.screens.CaseDiaryScreen
 import com.lpms.app.ui.screens.MainScaffold
 import com.lpms.app.ui.screens.ProfileScreen
 import com.lpms.app.ui.screens.SettingsScreen
+import com.lpms.app.ui.settings.SettingsViewModel
 import kotlinx.coroutines.launch
 
 @Composable
 fun LpmsApp(
+    settingsViewModel: SettingsViewModel? = null,
     lpmsViewModel: LpmsViewModel = viewModel(),
 ) {
     val context = LocalContext.current
@@ -57,11 +60,19 @@ fun LpmsApp(
     val notebookViewModel: NotebookViewModel = viewModel(
         factory = remember(context) { NotebookViewModel.factory(context) },
     )
+    val resolvedSettingsViewModel: SettingsViewModel = settingsViewModel ?: viewModel(
+        factory = remember(context) { SettingsViewModel.factory(context) },
+    )
 
     val profile by profileViewModel.profile.collectAsStateWithLifecycle()
+    val settings by resolvedSettingsViewModel.settings.collectAsStateWithLifecycle()
     val backStack by lpmsViewModel.backStack.collectAsStateWithLifecycle()
     val selectedTab by lpmsViewModel.selectedTab.collectAsStateWithLifecycle()
     val currentScreen = backStack.lastOrNull() ?: Screen.Home
+
+    LaunchedEffect(settings.showDisposedInSearch) {
+        caseViewModel.setShowDisposedInSearch(settings.showDisposedInSearch)
+    }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val homeScrollState = rememberScrollState()
     val caseFilesListState = rememberLazyListState()
@@ -109,6 +120,7 @@ fun LpmsApp(
                     selectedTab = selectedTab,
                     onSelectTab = lpmsViewModel::selectTab,
                     profile = profile,
+                    settings = settings,
                     caseViewModel = caseViewModel,
                     notebookViewModel = notebookViewModel,
                     onOpenDrawer = {
@@ -150,6 +162,8 @@ fun LpmsApp(
                     diaryViewModel = diaryViewModel,
                     initialDate = screen.initialDate,
                     instanceId = screen.instanceId,
+                    settings = settings,
+                    onLastViewedDateChanged = resolvedSettingsViewModel::setLastViewedDiaryDate,
                     onNavigateBack = { lpmsViewModel.navigateBack() },
                     onOpenCaseDetail = { caseId ->
                         lpmsViewModel.navigateTo(Screen.CaseDetail(caseId))
@@ -163,6 +177,8 @@ fun LpmsApp(
                     onCaseClick = { caseId ->
                         lpmsViewModel.navigateTo(Screen.CaseDetail(caseId))
                     },
+                    defaultCourt = settings.defaultCourt,
+                    defaultCaseType = settings.defaultCaseType,
                     isDrawerOpen = drawerState.isOpen,
                 )
 
@@ -217,6 +233,7 @@ fun LpmsApp(
                 )
 
                 Screen.Settings -> SettingsScreen(
+                    settingsViewModel = resolvedSettingsViewModel,
                     onNavigateBack = { lpmsViewModel.navigateBack() },
                     isDrawerOpen = drawerState.isOpen,
                 )

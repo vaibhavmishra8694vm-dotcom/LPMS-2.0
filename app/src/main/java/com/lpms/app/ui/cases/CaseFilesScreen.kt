@@ -2,10 +2,8 @@ package com.lpms.app.ui.cases
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,11 +33,11 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,6 +70,7 @@ import com.example.ui.theme.PillShape
 import com.lpms.app.data.AdvocateProfileEntity
 import com.lpms.app.data.CaseDetailData
 import com.lpms.app.data.CaseListItem
+import com.lpms.app.data.CaseType
 import com.lpms.app.util.CaseExporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -85,6 +84,8 @@ fun CaseFilesScreen(
     onOpenCaseDetail: (Long) -> Unit,
     showAddSheet: Boolean,
     onDismissAddSheet: () -> Unit,
+    defaultCourt: String = "",
+    defaultCaseType: String = CaseType.CIVIL,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier,
 ) {
@@ -315,6 +316,8 @@ fun CaseFilesScreen(
             initialNextHearingDate = null,
             clients = clients,
             datesWithCases = datesWithCases,
+            defaultCourt = defaultCourt,
+            defaultCaseType = defaultCaseType,
             accentColors = tealColors,
             onQuickCreateClient = caseViewModel::quickCreateClient,
             onSave = { clientId, caseNo, court, caseType, petitioner, respondent, ourSide, filingDate, nextHearingDate, stage, status, disposalDate, notes, syncNextHearing ->
@@ -427,10 +430,6 @@ private fun CaseFilesSearchBar(
         color = MaterialTheme.colorScheme.surfaceVariant,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isFocused) tealColors.content else MaterialTheme.colorScheme.outline,
-        ),
         modifier = modifier.height(50.dp),
     ) {
         Row(
@@ -502,10 +501,6 @@ private fun CaseFilesFilterButton(
         color = if (hasActiveFilters) tealColors.container else MaterialTheme.colorScheme.surfaceVariant,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (hasActiveFilters) tealColors.content.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline,
-        ),
         modifier = modifier
             .size(50.dp)
             .clip(PillShape)
@@ -531,7 +526,6 @@ private fun CaseFilesFilterButton(
                         .size(8.dp)
                         .clip(CircleShape)
                         .background(tealColors.content)
-                        .border(1.5.dp, tealColors.container, CircleShape)
                         .testTag("filter_active_dot"),
                 )
             }
@@ -645,11 +639,13 @@ private fun CaseFilesEmptyState(
 
         if (hasAnyFilterOrSearch) {
             Spacer(modifier = Modifier.height(16.dp))
-            OutlinedButton(
+            FilledTonalButton(
                 onClick = onResetFilters,
                 shape = PillShape,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = tealColors.content),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = tealColors.container,
+                    contentColor = tealColors.content,
+                ),
                 modifier = Modifier.testTag("empty_reset_filters_button"),
             ) {
                 Text(stringResource(R.string.case_files_reset_filters))
