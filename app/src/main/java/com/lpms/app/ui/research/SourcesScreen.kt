@@ -1,6 +1,7 @@
 package com.lpms.app.ui.research
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -72,6 +73,7 @@ fun SourcesScreen(
     val sourcesFlow = remember(notebookId) { sourcesViewModel.observeSources(notebookId) }
     val sources by sourcesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val progressMap by sourcesViewModel.processingProgress.collectAsStateWithLifecycle()
+    val ocrJobsMap by sourcesViewModel.ocrJobsState.collectAsStateWithLifecycle()
     val searchState by sourcesViewModel.searchState.collectAsStateWithLifecycle()
 
     val researchColors = AppTheme.moduleColors.research
@@ -82,6 +84,7 @@ fun SourcesScreen(
     var showLinkDialog by remember { mutableStateOf(false) }
     var renamingSource by remember { mutableStateOf<Source?>(null) }
     var deletingSource by remember { mutableStateOf<Source?>(null) }
+    var rescanningSource by remember { mutableStateOf<Source?>(null) }
 
     val activeQuery = if (searchState.notebookId == notebookId) searchState.query else ""
     val activeResults = if (searchState.notebookId == notebookId) searchState.results else emptyList()
@@ -91,6 +94,10 @@ fun SourcesScreen(
         if (searchState.notebookId != notebookId && searchState.query.isNotBlank()) {
             sourcesViewModel.clearSearch(notebookId)
         }
+    }
+
+    LaunchedEffect(ocrJobsMap.keys) {
+        sourcesViewModel.refreshSearchIfActive(notebookId)
     }
 
     LaunchedEffect(sourcesViewModel) {
@@ -112,6 +119,14 @@ fun SourcesScreen(
     ) { uri ->
         if (uri != null) {
             sourcesViewModel.addTextFileSource(notebookId, uri)
+        }
+    }
+
+    val photoScanPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            sourcesViewModel.addImageSources(notebookId, uris)
         }
     }
 
@@ -215,6 +230,7 @@ fun SourcesScreen(
                             SourceRow(
                                 source = source,
                                 progress = progressMap[source.id],
+                                ocrState = ocrJobsMap[source.id],
                                 onToggleEnabled = { enabled ->
                                     sourcesViewModel.toggleSourceEnabled(source.id, enabled, notebookId)
                                 },
@@ -224,6 +240,9 @@ fun SourcesScreen(
                                 },
                                 onDeleteClick = { deletingSource = source },
                                 onRetryClick = { sourcesViewModel.retrySource(source.id) },
+                                onUseOcrClick = { sourcesViewModel.runOcr(source.id) },
+                                onCancelOcrClick = { sourcesViewModel.cancelOcr(source.id) },
+                                onRescanOcrClick = { rescanningSource = source },
                             )
                             if (index < sources.lastIndex) {
                                 HorizontalDivider(
@@ -256,6 +275,11 @@ fun SourcesScreen(
             onAddLinkClick = { showLinkDialog = true },
             onPickTextFileClick = {
                 textFilePickerLauncher.launch(arrayOf("text/plain"))
+            },
+            onPickPhotoScanClick = {
+                photoScanPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                )
             },
         )
     }
@@ -298,6 +322,16 @@ fun SourcesScreen(
             onConfirmDelete = {
                 deletingSource = null
                 sourcesViewModel.deleteSource(source.id, notebookId)
+            },
+        )
+    }
+
+    rescanningSource?.let { source ->
+        RescanWithOcrDialog(
+            onDismiss = { rescanningSource = null },
+            onConfirm = {
+                rescanningSource = null
+                sourcesViewModel.runOcr(source.id)
             },
         )
     }

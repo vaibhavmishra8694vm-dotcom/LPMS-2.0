@@ -42,6 +42,7 @@ credentials = "1.5.0"
 googleid = "1.1.1"
 pdfboxAndroid = "2.0.27.0"
 jsoup = "1.18.3"
+mlkitTextRecognitionDevanagari = "16.0.1"
 
 
 [libraries]
@@ -98,6 +99,7 @@ androidx-credentials-play-services = { group = "androidx.credentials", name = "c
 googleid = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleid" }
 pdfbox-android = { group = "com.tom-roush", name = "pdfbox-android", version.ref = "pdfboxAndroid" }
 jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
+mlkit-text-recognition-devanagari = { group = "com.google.mlkit", name = "text-recognition-devanagari", version.ref = "mlkitTextRecognitionDevanagari" }
 
 
 [plugins]

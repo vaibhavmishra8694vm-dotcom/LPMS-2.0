@@ -27,9 +27,8 @@ import org.jsoup.nodes.Element
 object TextExtractionLimits {
     const val MAX_PDF_SIZE_BYTES = 50L * 1024L * 1024L // 50 MB
     const val MAX_TEXT_FILE_SIZE_BYTES = 20L * 1024L * 1024L // 20 MB
+    const val MAX_IMAGE_FILE_SIZE_BYTES = 25L * 1024L * 1024L // 25 MB per image
     const val MAX_LINK_RESPONSE_BYTES = 5 * 1024 * 1024 // 5 MB HTML response cap
-    const val SCANNED_PDF_MESSAGE =
-        "This looks like a scanned PDF. Scan support comes in a later step."
     const val PDF_TOO_LARGE_MESSAGE =
         "PDF exceeds the 50 MB limit. Please choose a smaller file."
     const val SOURCES_DIR_NAME = "research_sources"
@@ -163,12 +162,18 @@ object LocalSourceFileStorage {
     fun deleteFileIfManaged(context: Context, path: String?) {
         if (path.isNullOrBlank()) return
         val dir = getSourcesDir(context)
-        val file = File(path)
-        runCatching {
-            if (file.exists() && file.canonicalPath.startsWith(dir.canonicalPath)) {
-                file.delete()
+        val dirCanonical = runCatching { dir.canonicalPath }.getOrNull() ?: return
+        path.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .forEach { singlePath ->
+                val file = File(singlePath)
+                runCatching {
+                    if (file.exists() && file.canonicalPath.startsWith(dirCanonical)) {
+                        file.delete()
+                    }
+                }
             }
-        }
     }
 
     fun deleteAllManagedFiles(context: Context) {

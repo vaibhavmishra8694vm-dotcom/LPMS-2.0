@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.lpms.app.data.Chunk
+import com.lpms.app.data.OcrJobState
 import com.lpms.app.data.ProcessingProgress
 import com.lpms.app.data.SearchResult
 import com.lpms.app.data.Source
@@ -33,14 +34,23 @@ class SourcesViewModel(
 ) : ViewModel() {
 
     val processingProgress: StateFlow<Map<Long, ProcessingProgress>> = repository.processingProgress
+    val ocrJobsState: StateFlow<Map<Long, OcrJobState>> = repository.ocrJobsState
 
     private val _searchState = MutableStateFlow(SourcesSearchUiState())
     val searchState: StateFlow<SourcesSearchUiState> = _searchState.asStateFlow()
 
-    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
     private var searchJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            repository.events.collect { msg ->
+                _messages.tryEmit(msg)
+            }
+        }
+    }
 
     fun observeSources(notebookId: Long): Flow<List<Source>> = repository.observeSources(notebookId)
 
@@ -52,6 +62,16 @@ class SourcesViewModel(
         if (uris.isEmpty()) return
         viewModelScope.launch {
             val feedback = repository.addPdfSources(notebookId, uris)
+            feedback.errorMessage?.let { msg ->
+                _messages.tryEmit(msg)
+            }
+        }
+    }
+
+    fun addImageSources(notebookId: Long, uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val feedback = repository.addImageSources(notebookId, uris)
             feedback.errorMessage?.let { msg ->
                 _messages.tryEmit(msg)
             }
@@ -85,6 +105,16 @@ class SourcesViewModel(
                 _messages.tryEmit(msg)
             }
         }
+    }
+
+    fun runOcr(sourceId: Long) {
+        viewModelScope.launch {
+            repository.runOcrForSource(sourceId)
+        }
+    }
+
+    fun cancelOcr(sourceId: Long) {
+        repository.cancelOcr(sourceId)
     }
 
     fun toggleSourceEnabled(sourceId: Long, enabled: Boolean, notebookId: Long) {

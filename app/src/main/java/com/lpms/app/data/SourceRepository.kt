@@ -11,8 +11,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -43,6 +46,11 @@ class SourceRepository(
 
     private val _processingProgress = MutableStateFlow<Map<Long, ProcessingProgress>>(emptyMap())
     val processingProgress: StateFlow<Map<Long, ProcessingProgress>> = _processingProgress.asStateFlow()
+
+    val ocrJobsState: StateFlow<Map<Long, OcrJobState>> = OcrJobManager.jobsState
+
+    private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val events: SharedFlow<String> = _events.asSharedFlow()
 
     fun observeSources(notebookId: Long): Flow<List<Source>> = sourceDao.observeByNotebook(notebookId)
 
@@ -96,6 +104,80 @@ class SourceRepository(
             rejectedTooLargeCount = rejectedTooLarge,
             errorMessage = if (rejectedTooLarge > 0) TextExtractionLimits.PDF_TOO_LARGE_MESSAGE else null,
         )
+    }
+
+    /**
+     * Multi-image pick creates ONE source of type IMAGE titled by the first file name,
+     * storing internal copies of all images (newline-separated) and running on-device OCR.
+     */
+    suspend fun addImageSources(
+        notebookId: Long,
+        uris: List<Uri>,
+    ): AddSourceFeedback = withContext(Dispatchers.IO) {
+        if (uris.isEmpty()) return@withContext AddSourceFeedback()
+
+        val copiedFiles = mutableListOf<CopiedLocalFile>()
+        try {
+            for ((idx, uri) in uris.withIndex()) {
+                val displayName = LocalSourceFileStorage.resolveDisplayName(
+                    appContext,
+                    uri,
+                    "Scan_${idx + 1}.jpg",
+                )
+                val ext = displayName.substringAfterLast('.', "jpg")
+                    .lowercase()
+                    .takeIf { it in setOf("jpg", "jpeg", "png", "webp") }
+                    ?: "jpg"
+
+                val copied = LocalSourceFileStorage.copyUriToInternalStorage(
+                    context = appContext,
+                    uri = uri,
+                    extension = ext,
+                    maxSizeBytes = TextExtractionLimits.MAX_IMAGE_FILE_SIZE_BYTES,
+                    fallbackName = "Scan_${idx + 1}.$ext",
+                )
+                copiedFiles.add(copied)
+            }
+        } catch (t: Throwable) {
+            copiedFiles.forEach { it.file.delete() }
+            return@withContext AddSourceFeedback(
+                errorMessage = friendlyErrorMessage(t, "Could not copy selected photo(s)."),
+            )
+        }
+
+        if (copiedFiles.isEmpty()) {
+            return@withContext AddSourceFeedback(errorMessage = "No readable photos were selected.")
+        }
+
+        val firstRawName = copiedFiles.first().displayName
+        val cleanTitle = firstRawName
+            .substringBeforeLast('.', firstRawName)
+            .trim()
+            .ifBlank { "Scanned Photo" }
+        val storedPaths = copiedFiles.joinToString("\n") { it.file.absolutePath }
+
+        val sourceId = sourceDao.insert(
+            Source(
+                notebookId = notebookId,
+                type = SourceType.IMAGE,
+                title = cleanTitle,
+                originalUri = storedPaths,
+                status = SourceStatus.PROCESSING,
+                errorMessage = null,
+                enabled = true,
+                pageCount = copiedFiles.size,
+                charCount = 0,
+                createdAt = System.currentTimeMillis(),
+            ),
+        )
+        touchNotebook(notebookId)
+        enqueueImageOcr(
+            sourceId = sourceId,
+            notebookId = notebookId,
+            imageFiles = copiedFiles.map { it.file },
+            hadPriorReadyText = false,
+        )
+        AddSourceFeedback()
     }
 
     suspend fun addNoteSource(
@@ -176,8 +258,70 @@ class SourceRepository(
         AddSourceFeedback()
     }
 
+    /**
+     * Queues on-device OCR for an existing PDF or IMAGE source.
+     * Old chunks and old status remain untouched until OCR completes cleanly, then swap in one transaction.
+     */
+    suspend fun runOcrForSource(sourceId: Long) = withContext(Dispatchers.IO) {
+        val source = sourceDao.getById(sourceId) ?: return@withContext
+        val uriOrPaths = source.originalUri
+        val hadPriorReadyText = source.status == SourceStatus.READY && source.charCount > 0
+
+        when (source.type) {
+            SourceType.PDF -> {
+                if (uriOrPaths.isNullOrBlank()) {
+                    _events.tryEmit("Stored PDF copy is missing; cannot run OCR.")
+                    return@withContext
+                }
+                val pdfFile = File(uriOrPaths)
+                if (!pdfFile.exists()) {
+                    _events.tryEmit("Stored PDF copy is unavailable on device.")
+                    return@withContext
+                }
+                enqueuePdfOcr(
+                    sourceId = source.id,
+                    notebookId = source.notebookId,
+                    pdfFile = pdfFile,
+                    hadPriorReadyText = hadPriorReadyText,
+                )
+            }
+
+            SourceType.IMAGE -> {
+                val files = uriOrPaths
+                    .orEmpty()
+                    .lineSequence()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .map { File(it) }
+                    .filter { it.exists() }
+                    .toList()
+                if (files.isEmpty()) {
+                    markFailed(source.id, "Stored scan image(s) are no longer available.")
+                    return@withContext
+                }
+                enqueueImageOcr(
+                    sourceId = source.id,
+                    notebookId = source.notebookId,
+                    imageFiles = files,
+                    hadPriorReadyText = hadPriorReadyText,
+                )
+            }
+
+            else -> Unit
+        }
+    }
+
+    fun cancelOcr(sourceId: Long) {
+        OcrJobManager.cancel(sourceId)
+    }
+
     suspend fun retrySource(sourceId: Long) = withContext(Dispatchers.IO) {
         val source = sourceDao.getById(sourceId) ?: return@withContext
+        if (source.type == SourceType.IMAGE) {
+            runOcrForSource(sourceId)
+            return@withContext
+        }
+
         cancelJobForSource(sourceId)
         chunkDao.deleteBySourceId(sourceId)
         sourceDao.updateStatus(
@@ -243,6 +387,7 @@ class SourceRepository(
 
     suspend fun deleteSource(sourceId: Long) = withContext(Dispatchers.IO) {
         cancelJobForSource(sourceId)
+        OcrJobManager.cancel(sourceId)
         val source = sourceDao.getById(sourceId)
         database.withTransaction {
             // Explicitly delete chunks first so FTS4 BEFORE DELETE triggers always fire
@@ -257,12 +402,187 @@ class SourceRepository(
 
     suspend fun deleteAllSourcesForNotebook(notebookId: Long) = withContext(Dispatchers.IO) {
         val sources = sourceDao.getByNotebookOnce(notebookId)
-        sources.forEach { cancelJobForSource(it.id) }
+        sources.forEach {
+            cancelJobForSource(it.id)
+            OcrJobManager.cancel(it.id)
+        }
         database.withTransaction {
             chunkDao.deleteByNotebookId(notebookId)
             sourceDao.deleteByNotebookId(notebookId)
         }
         sources.forEach { LocalSourceFileStorage.deleteFileIfManaged(appContext, it.originalUri) }
+    }
+
+    private fun enqueuePdfOcr(
+        sourceId: Long,
+        notebookId: Long,
+        pdfFile: File,
+        hadPriorReadyText: Boolean,
+    ) {
+        OcrJobManager.enqueue(
+            sourceId = sourceId,
+            onCancelledWhileWaiting = null, // Existing PDF keeps its old status and chunks untouched
+        ) { reportProgress ->
+            try {
+                val builtChunks = mutableListOf<Chunk>()
+                var nextChunkIndex = 0
+
+                val summary = OcrEngine.ocrPdfPageByPage(
+                    pdfFile = pdfFile,
+                    onPageStarted = { currentPage, totalPages ->
+                        reportProgress(currentPage, totalPages)
+                    },
+                    onPageRecognized = { pageNumber, _, pageText ->
+                        if (pageText.isNotBlank()) {
+                            val drafts = Chunker.chunkText(
+                                rawText = pageText,
+                                pageNumber = pageNumber,
+                                startChunkIndex = nextChunkIndex,
+                            )
+                            nextChunkIndex += drafts.size
+                            drafts.forEach { draft ->
+                                builtChunks.add(
+                                    Chunk(
+                                        sourceId = sourceId,
+                                        notebookId = notebookId,
+                                        chunkIndex = draft.chunkIndex,
+                                        pageNumber = draft.pageNumber,
+                                        text = draft.text,
+                                    ),
+                                )
+                            }
+                        }
+                    },
+                )
+
+                safeSwapOcrResult(
+                    sourceId = sourceId,
+                    notebookId = notebookId,
+                    newChunks = builtChunks,
+                    summary = summary,
+                )
+            } catch (e: CancellationException) {
+                // Keep old text and old status completely untouched on cancel
+                throw e
+            } catch (e: Throwable) {
+                val msg = friendlyErrorMessage(e, "OCR could not read this PDF.")
+                if (hadPriorReadyText) {
+                    // Preserve existing text and chunks on failure
+                    _events.tryEmit("OCR failed: $msg Existing text was kept.")
+                } else {
+                    markFailed(sourceId, msg)
+                }
+            }
+        }
+    }
+
+    private fun enqueueImageOcr(
+        sourceId: Long,
+        notebookId: Long,
+        imageFiles: List<File>,
+        hadPriorReadyText: Boolean,
+    ) {
+        OcrJobManager.enqueue(
+            sourceId = sourceId,
+            onCancelledWhileWaiting = {
+                val current = sourceDao.getById(sourceId)
+                if (current != null && current.status == SourceStatus.PROCESSING) {
+                    markFailed(sourceId, "OCR cancelled.")
+                }
+            },
+        ) { reportProgress ->
+            try {
+                val builtChunks = mutableListOf<Chunk>()
+                var nextChunkIndex = 0
+
+                val summary = OcrEngine.ocrImages(
+                    imageFiles = imageFiles,
+                    onPageStarted = { currentPage, totalPages ->
+                        reportProgress(currentPage, totalPages)
+                    },
+                    onPageRecognized = { pageNumber, _, pageText ->
+                        if (pageText.isNotBlank()) {
+                            val drafts = Chunker.chunkText(
+                                rawText = pageText,
+                                pageNumber = pageNumber,
+                                startChunkIndex = nextChunkIndex,
+                            )
+                            nextChunkIndex += drafts.size
+                            drafts.forEach { draft ->
+                                builtChunks.add(
+                                    Chunk(
+                                        sourceId = sourceId,
+                                        notebookId = notebookId,
+                                        chunkIndex = draft.chunkIndex,
+                                        pageNumber = draft.pageNumber,
+                                        text = draft.text,
+                                    ),
+                                )
+                            }
+                        }
+                    },
+                )
+
+                safeSwapOcrResult(
+                    sourceId = sourceId,
+                    notebookId = notebookId,
+                    newChunks = builtChunks,
+                    summary = summary,
+                )
+            } catch (e: CancellationException) {
+                val current = sourceDao.getById(sourceId)
+                if (current != null && current.status == SourceStatus.PROCESSING && !hadPriorReadyText) {
+                    markFailed(sourceId, "OCR cancelled.")
+                }
+                throw e
+            } catch (e: Throwable) {
+                val msg = friendlyErrorMessage(e, "OCR could not read the selected image(s).")
+                if (hadPriorReadyText) {
+                    _events.tryEmit("OCR failed: $msg Existing text was kept.")
+                } else {
+                    markFailed(sourceId, msg)
+                }
+            }
+        }
+    }
+
+    /**
+     * SAFE SWAP: replaces the source's old chunks and updates status/counts in ONE Room transaction
+     * only after OCR finishes cleanly.
+     */
+    private suspend fun safeSwapOcrResult(
+        sourceId: Long,
+        notebookId: Long,
+        newChunks: List<Chunk>,
+        summary: OcrRunSummary,
+    ) {
+        // Guard against the source having been deleted while OCR was finishing
+        if (sourceDao.getById(sourceId) == null) return
+
+        database.withTransaction {
+            chunkDao.deleteBySourceId(sourceId)
+            if (summary.hasText && newChunks.isNotEmpty()) {
+                newChunks.chunked(CHUNK_INSERT_BATCH_SIZE).forEach { batch ->
+                    chunkDao.insertAll(batch)
+                }
+                sourceDao.updateStatus(
+                    sourceId = sourceId,
+                    status = SourceStatus.READY,
+                    errorMessage = SourceMarkers.OCR_TEXT,
+                    pageCount = summary.pageCount,
+                    charCount = summary.totalChars,
+                )
+            } else {
+                sourceDao.updateStatus(
+                    sourceId = sourceId,
+                    status = SourceStatus.NO_TEXT,
+                    errorMessage = "No readable text was detected by OCR.",
+                    pageCount = summary.pageCount,
+                    charCount = 0,
+                )
+            }
+        }
+        touchNotebook(notebookId)
     }
 
     private fun launchPdfProcessing(
@@ -294,6 +614,7 @@ class SourceRepository(
                 chunkDao.deleteBySourceId(sourceId)
 
                 val pendingBatch = mutableListOf<Chunk>()
+                val qualityChecker = TextQualityChecker.QualityAccumulator()
                 var nextChunkIndex = 0
 
                 val summary = PdfTextExtractor.extractPageByPage(
@@ -302,6 +623,7 @@ class SourceRepository(
                 ) { pageNumber, totalPages, pageText ->
                     updateProgress(sourceId, ProcessingProgress(pageNumber, totalPages))
                     if (pageText.isNotBlank()) {
+                        qualityChecker.addPage(pageText)
                         val drafts = Chunker.chunkText(
                             rawText = pageText,
                             pageNumber = pageNumber,
@@ -336,15 +658,16 @@ class SourceRepository(
                     sourceDao.updateStatus(
                         sourceId = sourceId,
                         status = SourceStatus.NO_TEXT,
-                        errorMessage = TextExtractionLimits.SCANNED_PDF_MESSAGE,
+                        errorMessage = null,
                         pageCount = summary.pageCount,
                         charCount = 0,
                     )
                 } else {
+                    val marker = if (qualityChecker.isGarbled()) SourceMarkers.GARBLED_TEXT else null
                     sourceDao.updateStatus(
                         sourceId = sourceId,
                         status = SourceStatus.READY,
-                        errorMessage = null,
+                        errorMessage = marker,
                         pageCount = summary.pageCount,
                         charCount = summary.totalChars,
                     )

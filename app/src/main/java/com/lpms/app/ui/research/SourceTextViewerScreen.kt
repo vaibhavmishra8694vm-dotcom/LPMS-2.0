@@ -63,6 +63,7 @@ import com.example.ui.theme.AppTheme
 import com.example.ui.theme.PillShape
 import com.lpms.app.data.Chunker
 import com.lpms.app.data.SearchEngine
+import com.lpms.app.data.isOcrProduced
 import kotlinx.coroutines.launch
 
 private data class ViewerPageSection(
@@ -321,6 +322,43 @@ fun SourceTextViewerScreen(
                     thickness = 1.dp,
                     color = MaterialTheme.colorScheme.outline,
                 )
+
+                if (source?.isOcrProduced == true) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                            .padding(horizontal = 20.dp, vertical = 10.dp)
+                            .testTag("source_viewer_ocr_banner"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(PillShape)
+                                .background(researchColors.container)
+                                .padding(horizontal = 9.dp, vertical = 3.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.sources_viewer_ocr_tag),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = researchColors.content,
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.sources_viewer_ocr_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    HorizontalDivider(
+                        thickness = 0.8.dp,
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
+                    )
+                }
             }
         },
     ) { innerPadding ->

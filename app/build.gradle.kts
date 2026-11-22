@@ -123,6 +123,7 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.pdfbox.android)
   implementation(libs.jsoup)
+  implementation(libs.mlkit.text.recognition.devanagari)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)

@@ -387,4 +387,21 @@
     <string name="cd_clear_search">Clear search</string>
     <string name="cd_previous_match">Previous match</string>
     <string name="cd_next_match">Next match</string>
+
+    <!-- On-Device OCR -->
+    <string name="sources_add_photo_scan_title">Photo / Scan</string>
+    <string name="sources_add_photo_scan_desc">Pick one or more photos or scans to read with OCR</string>
+    <string name="sources_type_image">Photo / Scan</string>
+    <string name="sources_ocr_reading_pages">Reading page %1$d of %2$d</string>
+    <string name="sources_ocr_starting">Starting OCR…</string>
+    <string name="sources_ocr_waiting">Waiting</string>
+    <string name="sources_ocr_cancel">Cancel</string>
+    <string name="sources_status_garbled">Text looks garbled</string>
+    <string name="sources_action_use_ocr">Use OCR</string>
+    <string name="sources_menu_rescan_ocr">Re-scan with OCR</string>
+    <string name="sources_rescan_confirm_title">Re-scan with OCR?</string>
+    <string name="sources_rescan_confirm_message">This reads every page as an image and may take a few minutes. Existing text will be replaced when finished.</string>
+    <string name="sources_rescan_confirm_action">Start OCR</string>
+    <string name="sources_viewer_ocr_tag">OCR text</string>
+    <string name="sources_viewer_ocr_note">OCR can misread small marks and numbers, please check important text.</string>
 </resources>

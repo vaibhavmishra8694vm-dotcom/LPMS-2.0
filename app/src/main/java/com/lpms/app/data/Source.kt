@@ -10,6 +10,7 @@ object SourceType {
     const val NOTE = "NOTE"
     const val LINK = "LINK"
     const val TEXT_FILE = "TEXT_FILE"
+    const val IMAGE = "IMAGE"
 }
 
 object SourceStatus {
@@ -17,6 +18,16 @@ object SourceStatus {
     const val READY = "READY"
     const val NO_TEXT = "NO_TEXT"
     const val FAILED = "FAILED"
+}
+
+/**
+ * Lightweight metadata markers stored in the existing nullable `errorMessage` column
+ * only when `status == SourceStatus.READY`, avoiding any database schema change.
+ */
+object SourceMarkers {
+    const val PREFIX = "LPMS_META:"
+    const val OCR_TEXT = "LPMS_META:OCR"
+    const val GARBLED_TEXT = "LPMS_META:GARBLED"
 }
 
 @Entity(
@@ -46,3 +57,15 @@ data class Source(
     val charCount: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
 )
+
+val Source.isOcrProduced: Boolean
+    get() = type == SourceType.IMAGE ||
+        (status == SourceStatus.READY && errorMessage == SourceMarkers.OCR_TEXT)
+
+val Source.hasGarbledText: Boolean
+    get() = type == SourceType.PDF &&
+        status == SourceStatus.READY &&
+        errorMessage == SourceMarkers.GARBLED_TEXT
+
+val Source.visibleErrorMessage: String?
+    get() = errorMessage?.takeIf { it.isNotBlank() && !it.startsWith(SourceMarkers.PREFIX) }

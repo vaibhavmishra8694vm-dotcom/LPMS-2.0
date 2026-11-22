@@ -3,6 +3,7 @@ package com.example
 import android.app.Activity
 import android.graphics.Color
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -47,6 +48,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.theme.LpmsTheme
 import com.example.ui.theme.PillShape
 import com.lpms.app.LpmsApp
+import com.lpms.app.data.OcrJobManager
 import com.lpms.app.data.ThemeMode
 import com.lpms.app.ui.settings.SettingsViewModel
 import com.lpms.app.util.AppLockHelper
@@ -80,6 +82,18 @@ class MainActivity : ComponentActivity() {
                     ) { darkTheme },
                 )
                 onDispose {}
+            }
+
+            val isOcrRunning by OcrJobManager.isAnyOcrRunning.collectAsStateWithLifecycle()
+            DisposableEffect(isOcrRunning) {
+                if (isOcrRunning) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+                onDispose {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
             }
 
             var isUnlocked by rememberSaveable { mutableStateOf(false) }

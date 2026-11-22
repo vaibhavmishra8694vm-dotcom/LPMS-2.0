@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.automirrored.rounded.StickyNote2
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material3.AlertDialog
@@ -66,6 +67,7 @@ fun AddSourceSheet(
     onAddNoteClick: () -> Unit,
     onAddLinkClick: () -> Unit,
     onPickTextFileClick: () -> Unit,
+    onPickPhotoScanClick: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val moduleColors = AppTheme.moduleColors
@@ -152,6 +154,23 @@ fun AddSourceSheet(
                 onClick = {
                     onDismiss()
                     onPickTextFileClick()
+                },
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 76.dp, end = 24.dp),
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+            )
+
+            AddSourceOptionRow(
+                icon = Icons.Rounded.Image,
+                iconTint = moduleColors.clients.content,
+                iconBg = moduleColors.clients.container,
+                title = stringResource(R.string.sources_add_photo_scan_title),
+                subtitle = stringResource(R.string.sources_add_photo_scan_desc),
+                testTag = "add_source_option_photo_scan",
+                onClick = {
+                    onDismiss()
+                    onPickPhotoScanClick()
                 },
             )
         }
@@ -475,6 +494,57 @@ fun DeleteSourceDialog(
             TextButton(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("delete_source_cancel"),
+            ) {
+                Text(
+                    text = stringResource(R.string.diary_cancel),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+    )
+}
+
+@Composable
+fun RescanWithOcrDialog(
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val researchColors = AppTheme.moduleColors.research
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = CardCornerShape,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
+            Text(
+                text = stringResource(R.string.sources_rescan_confirm_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(R.string.sources_rescan_confirm_message),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                shape = PillShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = researchColors.content,
+                    contentColor = researchColors.onAccent,
+                ),
+                modifier = Modifier.testTag("rescan_ocr_confirm"),
+            ) {
+                Text(text = stringResource(R.string.sources_rescan_confirm_action))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("rescan_ocr_cancel"),
             ) {
                 Text(
                     text = stringResource(R.string.diary_cancel),
