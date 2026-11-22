@@ -72,6 +72,8 @@ import kotlinx.coroutines.launch
 fun NotebookScreen(
     notebookId: Long,
     notebookViewModel: NotebookViewModel,
+    sourcesViewModel: SourcesViewModel,
+    onOpenSourceViewer: (sourceId: Long, initialPage: Int?, initialQuery: String?) -> Unit,
     onNavigateBack: () -> Unit,
     isDrawerOpen: Boolean = false,
     modifier: Modifier = Modifier,
@@ -230,12 +232,10 @@ fun NotebookScreen(
                 .testTag("notebook_pager"),
         ) { page ->
             when (page) {
-                0 -> NotebookTabEmptyState(
-                    icon = Icons.Rounded.LibraryBooks,
-                    message = stringResource(R.string.notebook_sources_empty),
-                    buttonLabel = stringResource(R.string.notebook_sources_placeholder_btn),
-                    showPlusIcon = true,
-                    testTagPrefix = "notebook_sources",
+                0 -> SourcesScreen(
+                    notebookId = notebookId,
+                    sourcesViewModel = sourcesViewModel,
+                    onOpenSourceViewer = onOpenSourceViewer,
                 )
                 1 -> NotebookTabEmptyState(
                     icon = Icons.Rounded.Forum,

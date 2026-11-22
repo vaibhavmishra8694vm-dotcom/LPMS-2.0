@@ -288,6 +288,8 @@ object BackupManager {
     suspend fun clearAllAppData(context: Context) = withContext(Dispatchers.IO) {
         val db = LpmsDatabase.getInstance(context)
         db.withTransaction {
+            db.chunkDao().deleteAll()
+            db.sourceDao().deleteAll()
             db.diaryDao().deleteAllHearings()
             db.caseDao().deleteAllCases()
             db.clientDao().deleteAllClients()
@@ -297,5 +299,6 @@ object BackupManager {
         context.filesDir.listFiles { file ->
             file.name.startsWith("advocate_photo_")
         }?.forEach { it.delete() }
+        LocalSourceFileStorage.deleteAllManagedFiles(context)
     }
 }

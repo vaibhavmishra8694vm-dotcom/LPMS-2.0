@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.Flow
 
 class NotebookRepository(
     private val notebookDao: NotebookDao,
+    private val onBeforeDeleteNotebook: (suspend (Long) -> Unit)? = null,
 ) {
 
     fun observeNotebooks(): Flow<List<Notebook>> = notebookDao.observeAll()
@@ -44,6 +45,7 @@ class NotebookRepository(
     }
 
     suspend fun deleteNotebook(notebookId: Long) {
+        onBeforeDeleteNotebook?.invoke(notebookId)
         notebookDao.deleteById(notebookId)
     }
 
@@ -53,8 +55,12 @@ class NotebookRepository(
 
         fun getInstance(context: Context): NotebookRepository {
             return instance ?: synchronized(this) {
+                val appContext = context.applicationContext
                 instance ?: NotebookRepository(
-                    LpmsDatabase.getInstance(context).notebookDao(),
+                    notebookDao = LpmsDatabase.getInstance(appContext).notebookDao(),
+                    onBeforeDeleteNotebook = { notebookId ->
+                        SourceRepository.getInstance(appContext).deleteAllSourcesForNotebook(notebookId)
+                    },
                 ).also { instance = it }
             }
         }

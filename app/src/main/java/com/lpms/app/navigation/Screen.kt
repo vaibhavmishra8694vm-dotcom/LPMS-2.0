@@ -25,4 +25,9 @@ sealed interface Screen {
     data object BusinessCard : Screen
     data object Settings : Screen
     data class NotebookDetail(val notebookId: Long) : Screen
+    data class SourceTextViewer(
+        val sourceId: Long,
+        val initialPage: Int? = null,
+        val initialQuery: String? = null,
+    ) : Screen
 }

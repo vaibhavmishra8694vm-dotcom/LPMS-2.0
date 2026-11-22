@@ -14,8 +14,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         HearingEntity::class,
         AdvocateProfileEntity::class,
         Notebook::class,
+        Source::class,
+        Chunk::class,
+        ChunkFts::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = false,
 )
 abstract class LpmsDatabase : RoomDatabase() {
@@ -24,6 +27,8 @@ abstract class LpmsDatabase : RoomDatabase() {
     abstract fun diaryDao(): DiaryDao
     abstract fun profileDao(): ProfileDao
     abstract fun notebookDao(): NotebookDao
+    abstract fun sourceDao(): SourceDao
+    abstract fun chunkDao(): ChunkDao
 
     companion object {
         val MIGRATION_2_3 = object : Migration(2, 3) {
@@ -238,6 +243,64 @@ abstract class LpmsDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sources` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `notebookId` INTEGER NOT NULL,
+                        `type` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `originalUri` TEXT,
+                        `status` TEXT NOT NULL,
+                        `errorMessage` TEXT,
+                        `enabled` INTEGER NOT NULL,
+                        `pageCount` INTEGER NOT NULL,
+                        `charCount` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`notebookId`) REFERENCES `notebooks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sources_notebookId` ON `sources` (`notebookId`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `chunks` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `sourceId` INTEGER NOT NULL,
+                        `notebookId` INTEGER NOT NULL,
+                        `chunkIndex` INTEGER NOT NULL,
+                        `pageNumber` INTEGER,
+                        `text` TEXT NOT NULL,
+                        FOREIGN KEY(`sourceId`) REFERENCES `sources`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(`notebookId`) REFERENCES `notebooks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_chunks_sourceId` ON `chunks` (`sourceId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_chunks_notebookId` ON `chunks` (`notebookId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_chunks_sourceId_chunkIndex` ON `chunks` (`sourceId`, `chunkIndex`)")
+
+                db.execSQL(
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS `chunks_fts` USING FTS4(`text` TEXT NOT NULL, tokenize=unicode61, content=`chunks`)"
+                )
+                db.execSQL(
+                    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_chunks_fts_BEFORE_UPDATE BEFORE UPDATE ON `chunks` BEGIN DELETE FROM `chunks_fts` WHERE `docid`=OLD.`rowid`; END"
+                )
+                db.execSQL(
+                    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_chunks_fts_BEFORE_DELETE BEFORE DELETE ON `chunks` BEGIN DELETE FROM `chunks_fts` WHERE `docid`=OLD.`rowid`; END"
+                )
+                db.execSQL(
+                    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_chunks_fts_AFTER_UPDATE AFTER UPDATE ON `chunks` BEGIN INSERT INTO `chunks_fts`(`docid`, `text`) VALUES (NEW.`rowid`, NEW.`text`); END"
+                )
+                db.execSQL(
+                    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_chunks_fts_AFTER_INSERT AFTER INSERT ON `chunks` BEGIN INSERT INTO `chunks_fts`(`docid`, `text`) VALUES (NEW.`rowid`, NEW.`text`); END"
+                )
+            }
+        }
+
         @Volatile
         private var instance: LpmsDatabase? = null
 
@@ -255,6 +318,7 @@ abstract class LpmsDatabase : RoomDatabase() {
                         MIGRATION_5_6,
                         MIGRATION_6_7,
                         MIGRATION_7_8,
+                        MIGRATION_8_9,
                     )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()

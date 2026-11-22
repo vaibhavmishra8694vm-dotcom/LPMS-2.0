@@ -32,6 +32,8 @@ import com.lpms.app.ui.profile.BusinessCardScreen
 import com.lpms.app.ui.profile.ProfileViewModel
 import com.lpms.app.ui.research.NotebookScreen
 import com.lpms.app.ui.research.NotebookViewModel
+import com.lpms.app.ui.research.SourceTextViewerScreen
+import com.lpms.app.ui.research.SourcesViewModel
 import com.lpms.app.ui.screens.CaseDiaryScreen
 import com.lpms.app.ui.screens.MainScaffold
 import com.lpms.app.ui.screens.ProfileScreen
@@ -59,6 +61,9 @@ fun LpmsApp(
     )
     val notebookViewModel: NotebookViewModel = viewModel(
         factory = remember(context) { NotebookViewModel.factory(context) },
+    )
+    val sourcesViewModel: SourcesViewModel = viewModel(
+        factory = remember(context) { SourcesViewModel.factory(context) },
     )
     val resolvedSettingsViewModel: SettingsViewModel = settingsViewModel ?: viewModel(
         factory = remember(context) { SettingsViewModel.factory(context) },
@@ -241,6 +246,25 @@ fun LpmsApp(
                 is Screen.NotebookDetail -> NotebookScreen(
                     notebookId = screen.notebookId,
                     notebookViewModel = notebookViewModel,
+                    sourcesViewModel = sourcesViewModel,
+                    onOpenSourceViewer = { sourceId, initialPage, initialQuery ->
+                        lpmsViewModel.navigateTo(
+                            Screen.SourceTextViewer(
+                                sourceId = sourceId,
+                                initialPage = initialPage,
+                                initialQuery = initialQuery,
+                            ),
+                        )
+                    },
+                    onNavigateBack = { lpmsViewModel.navigateBack() },
+                    isDrawerOpen = drawerState.isOpen,
+                )
+
+                is Screen.SourceTextViewer -> SourceTextViewerScreen(
+                    sourceId = screen.sourceId,
+                    initialPage = screen.initialPage,
+                    initialQuery = screen.initialQuery,
+                    sourcesViewModel = sourcesViewModel,
                     onNavigateBack = { lpmsViewModel.navigateBack() },
                     isDrawerOpen = drawerState.isOpen,
                 )
