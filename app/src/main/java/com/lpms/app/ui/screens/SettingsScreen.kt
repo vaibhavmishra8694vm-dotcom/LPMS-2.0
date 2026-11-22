@@ -72,6 +72,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,11 +98,14 @@ import com.example.ui.theme.CardCornerShape
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.PillShape
 import com.lpms.app.data.AccentStyle
+import com.lpms.app.data.AnswerLengthOption
 import com.lpms.app.data.CaseType
 import com.lpms.app.data.DiaryStartMode
 import com.lpms.app.data.TextSizeOption
 import com.lpms.app.data.ThemeMode
 import com.lpms.app.ui.components.lpmsTonalTextFieldColors
+import com.lpms.app.ui.settings.GeminiPrivacyConsentDialog
+import com.lpms.app.ui.settings.GeminiSettingsSection
 import com.lpms.app.ui.settings.SettingsViewModel
 import com.lpms.app.util.AppLockHelper
 import kotlinx.coroutines.launch
@@ -113,6 +117,9 @@ private enum class SettingsDialog {
     DIARY_START,
     DEFAULT_COURT,
     DEFAULT_CASE_TYPE,
+    GEMINI_MAX_LENGTH,
+    GEMINI_CONSENT_ENABLE,
+    GEMINI_CONSENT_TEST,
     CLEAR_STEP_1,
     CLEAR_STEP_2,
     TERMS,
@@ -133,6 +140,14 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val moduleColors = AppTheme.moduleColors
     val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
+    val geminiSettings by settingsViewModel.geminiSettings.collectAsStateWithLifecycle()
+    val savedApiKey by settingsViewModel.savedApiKey.collectAsStateWithLifecycle()
+    val dailyGeminiUsage by settingsViewModel.dailyGeminiUsage.collectAsStateWithLifecycle()
+    val geminiTestState by settingsViewModel.geminiTestState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        settingsViewModel.refreshGeminiState()
+    }
 
     var activeDialog by remember { mutableStateOf<SettingsDialog?>(null) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
@@ -148,6 +163,9 @@ fun SettingsScreen(
     val exportFailedMsg = stringResource(R.string.settings_backup_export_failed)
     val clearedMsg = stringResource(R.string.settings_clear_data_done)
     val noDeviceLockMsg = stringResource(R.string.settings_app_lock_unavailable)
+    val apiKeySavedMsg = stringResource(R.string.settings_gemini_key_saved_msg)
+    val apiKeySaveFailedMsg = stringResource(R.string.settings_gemini_key_save_failed_msg)
+    val apiKeyRemovedMsg = stringResource(R.string.settings_gemini_key_removed_msg)
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -333,7 +351,59 @@ fun SettingsScreen(
                     }
                 }
 
-                // 4. NOTIFICATIONS
+                // 4. AI (GEMINI)
+                item(key = "section_ai_gemini") {
+                    GeminiSettingsSection(
+                        geminiSettings = geminiSettings,
+                        savedApiKey = savedApiKey,
+                        usage = dailyGeminiUsage,
+                        testState = geminiTestState,
+                        onToggleUseGemini = { enable ->
+                            if (enable && !geminiSettings.privacyConsentGiven) {
+                                activeDialog = SettingsDialog.GEMINI_CONSENT_ENABLE
+                            } else {
+                                settingsViewModel.setUseGeminiForAnswers(enable)
+                            }
+                        },
+                        onSaveApiKey = { rawKey ->
+                            settingsViewModel.saveGeminiApiKey(rawKey) { saved ->
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (saved) apiKeySavedMsg else apiKeySaveFailedMsg,
+                                    )
+                                }
+                            }
+                        },
+                        onRemoveApiKey = {
+                            settingsViewModel.removeGeminiApiKey {
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(apiKeyRemovedMsg)
+                                }
+                            }
+                        },
+                        onSaveModelName = settingsViewModel::setGeminiModelName,
+                        onResetModelName = settingsViewModel::resetGeminiModelName,
+                        onClickMaxAnswerLength = {
+                            activeDialog = SettingsDialog.GEMINI_MAX_LENGTH
+                        },
+                        onToggleSanitizeQuestions = settingsViewModel::setGeminiSanitizeQuestions,
+                        onTestConnection = {
+                            if (!geminiSettings.privacyConsentGiven) {
+                                activeDialog = SettingsDialog.GEMINI_CONSENT_TEST
+                            } else {
+                                settingsViewModel.testGeminiConnection()
+                            }
+                        },
+                        onResetUsageCounter = settingsViewModel::resetGeminiUsageCounter,
+                        onShowMessage = { msg ->
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar(msg)
+                            }
+                        },
+                    )
+                }
+
+                // 5. NOTIFICATIONS
                 item(key = "section_notifications") {
                     SettingsSectionGroup(
                         title = stringResource(R.string.settings_section_notifications),
@@ -547,6 +617,45 @@ fun SettingsScreen(
                 selected = settings.defaultCaseType,
                 onSelect = {
                     settingsViewModel.setDefaultCaseType(it)
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null },
+            )
+        }
+
+        SettingsDialog.GEMINI_MAX_LENGTH -> {
+            SingleChoiceSettingsDialog(
+                title = stringResource(R.string.settings_gemini_max_length_label),
+                options = AnswerLengthOption.entries.map { it to it.label },
+                selected = geminiSettings.maxAnswerLength,
+                onSelect = {
+                    settingsViewModel.setGeminiMaxAnswerLength(it)
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null },
+            )
+        }
+
+        SettingsDialog.GEMINI_CONSENT_ENABLE -> {
+            GeminiPrivacyConsentDialog(
+                onConfirm = {
+                    settingsViewModel.acceptGeminiPrivacyConsent(
+                        enableGemini = true,
+                        runConnectionTest = false,
+                    )
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null },
+            )
+        }
+
+        SettingsDialog.GEMINI_CONSENT_TEST -> {
+            GeminiPrivacyConsentDialog(
+                onConfirm = {
+                    settingsViewModel.acceptGeminiPrivacyConsent(
+                        enableGemini = false,
+                        runConnectionTest = true,
+                    )
                     activeDialog = null
                 },
                 onDismiss = { activeDialog = null },

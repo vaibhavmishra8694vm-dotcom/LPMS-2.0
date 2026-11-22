@@ -404,4 +404,46 @@
     <string name="sources_rescan_confirm_action">Start OCR</string>
     <string name="sources_viewer_ocr_tag">OCR text</string>
     <string name="sources_viewer_ocr_note">OCR can misread small marks and numbers, please check important text.</string>
+
+    <!-- AI (Gemini) Settings -->
+    <string name="settings_section_ai_gemini">AI (Gemini)</string>
+    <string name="settings_gemini_use_label">Use Gemini for answers</string>
+    <string name="settings_gemini_use_desc_active">Gemini is on for research answers</string>
+    <string name="settings_gemini_use_desc_no_key">Offline mode — save an API key below to use Gemini</string>
+    <string name="settings_gemini_use_desc_offline">Offline mode — answers stay on this phone</string>
+    <string name="settings_gemini_api_key_label">Gemini API key</string>
+    <string name="settings_gemini_api_key_hint">Paste your API key</string>
+    <string name="settings_gemini_api_key_help">Get a free key at aistudio.google.com/apikey</string>
+    <string name="settings_gemini_key_saved_badge">Saved</string>
+    <string name="settings_gemini_key_not_set_badge">Not set</string>
+    <string name="settings_gemini_action_paste">Paste</string>
+    <string name="settings_gemini_action_remove">Remove</string>
+    <string name="settings_gemini_key_saved_msg">Gemini API key saved securely.</string>
+    <string name="settings_gemini_key_removed_msg">Gemini API key removed.</string>
+    <string name="settings_gemini_key_save_failed_msg">Could not save API key securely on this device.</string>
+    <string name="settings_gemini_clipboard_empty">Clipboard is empty.</string>
+    <string name="settings_gemini_model_label">Model name</string>
+    <string name="settings_gemini_model_hint">e.g. gemini-3.1-flash-lite</string>
+    <string name="settings_gemini_model_saved_msg">Model updated.</string>
+    <string name="settings_gemini_model_reset_msg">Model reset to default.</string>
+    <string name="settings_gemini_max_length_label">Max answer length</string>
+    <string name="settings_gemini_sanitize_label">Remove phone numbers and emails from my question before sending</string>
+    <string name="settings_gemini_sanitize_desc">Strips phone numbers and email addresses locally before calling Gemini</string>
+    <string name="settings_gemini_test_label">Test connection</string>
+    <string name="settings_gemini_test_idle">Send a tiny test request to verify your key and model</string>
+    <string name="settings_gemini_test_running">Testing connection…</string>
+    <string name="settings_gemini_test_action">Test</string>
+    <string name="settings_gemini_test_ok">OK — connected (%1$d tokens used)</string>
+    <string name="settings_gemini_usage_label">Usage today</string>
+    <string name="settings_gemini_usage_summary_singular">1 request · %1$s tokens</string>
+    <string name="settings_gemini_usage_summary_plural">%1$d requests · %2$s tokens</string>
+    <string name="settings_gemini_usage_subtext">Resets daily at midnight</string>
+    <string name="settings_gemini_reset_counter">Reset counter</string>
+    <string name="settings_gemini_counter_reset_msg">Daily usage counter reset.</string>
+    <string name="settings_gemini_privacy_title">Privacy notice</string>
+    <string name="settings_gemini_privacy_body">Your question and the few passages found in your sources are sent to Google when Gemini is on. On the free tier Google may use this content to improve its products. Do not send client names, case numbers or private documents. Everything else stays on this phone.</string>
+    <string name="settings_gemini_consent_title">Before turning Gemini on</string>
+    <string name="settings_gemini_consent_checkbox">I understand</string>
+    <string name="settings_gemini_consent_confirm">Continue</string>
+    <string name="cd_toggle_api_key_visibility">Show or hide API key</string>
 </resources>

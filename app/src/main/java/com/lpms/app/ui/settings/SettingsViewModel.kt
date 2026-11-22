@@ -6,20 +6,39 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.lpms.app.data.AccentStyle
+import com.lpms.app.data.AnswerLengthOption
 import com.lpms.app.data.BackupManager
 import com.lpms.app.data.BackupSummary
+import com.lpms.app.data.DailyGeminiUsage
 import com.lpms.app.data.DiaryStartMode
+import com.lpms.app.data.GeminiResult
+import com.lpms.app.data.GeminiService
+import com.lpms.app.data.GeminiSettings
+import com.lpms.app.data.GeminiSettingsRepository
 import com.lpms.app.data.LpmsSettings
 import com.lpms.app.data.SettingsRepository
 import com.lpms.app.data.TextSizeOption
 import com.lpms.app.data.ThemeMode
+import com.lpms.app.data.UsageCounter
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+sealed interface GeminiConnectionTestState {
+    data object Idle : GeminiConnectionTestState
+    data object Testing : GeminiConnectionTestState
+    data class Success(val totalTokens: Int) : GeminiConnectionTestState
+    data class Error(val message: String) : GeminiConnectionTestState
+}
+
 class SettingsViewModel(
     private val repository: SettingsRepository,
+    private val geminiSettingsRepository: GeminiSettingsRepository,
+    private val usageCounter: UsageCounter,
+    private val geminiService: GeminiService,
 ) : ViewModel() {
 
     val settings: StateFlow<LpmsSettings> = repository.settingsFlow
@@ -28,6 +47,38 @@ class SettingsViewModel(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = LpmsSettings(),
         )
+
+    val geminiSettings: StateFlow<GeminiSettings> = geminiSettingsRepository.settingsFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = GeminiSettings(),
+        )
+
+    val dailyGeminiUsage: StateFlow<DailyGeminiUsage> = usageCounter.usageFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = DailyGeminiUsage(),
+        )
+
+    private val _savedApiKey = MutableStateFlow("")
+    val savedApiKey: StateFlow<String> = _savedApiKey.asStateFlow()
+
+    private val _geminiTestState =
+        MutableStateFlow<GeminiConnectionTestState>(GeminiConnectionTestState.Idle)
+    val geminiTestState: StateFlow<GeminiConnectionTestState> = _geminiTestState.asStateFlow()
+
+    init {
+        refreshGeminiState()
+    }
+
+    fun refreshGeminiState() {
+        usageCounter.refreshDateIfNeeded()
+        viewModelScope.launch {
+            _savedApiKey.value = geminiSettingsRepository.getApiKey()
+        }
+    }
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { repository.setThemeMode(mode) }
@@ -89,6 +140,110 @@ class SettingsViewModel(
         viewModelScope.launch { repository.setAppLockEnabled(enabled) }
     }
 
+    // --- AI (Gemini) Settings ---
+
+    fun saveGeminiApiKey(
+        rawKey: String,
+        onResult: (Boolean) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val trimmed = rawKey.trim()
+            val saved = geminiSettingsRepository.saveApiKey(trimmed)
+            if (saved) {
+                _savedApiKey.value = trimmed
+            }
+            _geminiTestState.value = GeminiConnectionTestState.Idle
+            onResult(saved)
+        }
+    }
+
+    fun removeGeminiApiKey(onComplete: () -> Unit) {
+        viewModelScope.launch {
+            geminiSettingsRepository.removeApiKey()
+            _savedApiKey.value = ""
+            _geminiTestState.value = GeminiConnectionTestState.Idle
+            onComplete()
+        }
+    }
+
+    fun setGeminiModelName(model: String) {
+        viewModelScope.launch {
+            geminiSettingsRepository.setModelName(model)
+            _geminiTestState.value = GeminiConnectionTestState.Idle
+        }
+    }
+
+    fun resetGeminiModelName() {
+        viewModelScope.launch {
+            geminiSettingsRepository.resetModelName()
+            _geminiTestState.value = GeminiConnectionTestState.Idle
+        }
+    }
+
+    fun setGeminiMaxAnswerLength(option: AnswerLengthOption) {
+        viewModelScope.launch {
+            geminiSettingsRepository.setMaxAnswerLength(option)
+        }
+    }
+
+    fun setUseGeminiForAnswers(enabled: Boolean) {
+        viewModelScope.launch {
+            geminiSettingsRepository.setUseGeminiForAnswers(enabled)
+        }
+    }
+
+    fun acceptGeminiPrivacyConsent(
+        enableGemini: Boolean,
+        runConnectionTest: Boolean = false,
+    ) {
+        viewModelScope.launch {
+            geminiSettingsRepository.setPrivacyConsentGiven(true)
+            if (enableGemini) {
+                geminiSettingsRepository.setUseGeminiForAnswers(true)
+            }
+            if (runConnectionTest) {
+                executeConnectionTest()
+            }
+        }
+    }
+
+    fun setGeminiSanitizeQuestions(enabled: Boolean) {
+        viewModelScope.launch {
+            geminiSettingsRepository.setSanitizeQuestions(enabled)
+        }
+    }
+
+    fun testGeminiConnection() {
+        if (_geminiTestState.value is GeminiConnectionTestState.Testing) return
+        viewModelScope.launch {
+            executeConnectionTest()
+        }
+    }
+
+    private suspend fun executeConnectionTest() {
+        _geminiTestState.value = GeminiConnectionTestState.Testing
+        when (val result = geminiService.testConnection()) {
+            is GeminiResult.Success -> {
+                _geminiTestState.value = GeminiConnectionTestState.Success(
+                    totalTokens = result.response.usage.totalTokens,
+                )
+            }
+            is GeminiResult.Failure -> {
+                _geminiTestState.value = GeminiConnectionTestState.Error(
+                    message = result.error.userMessage,
+                )
+            }
+        }
+    }
+
+    fun resetGeminiUsageCounter() {
+        viewModelScope.launch {
+            usageCounter.reset()
+        }
+    }
+
+    // --- Backup & Data ---
+
     fun exportBackup(
         context: Context,
         onResult: (Result<Unit>) -> Unit,
@@ -131,7 +286,12 @@ class SettingsViewModel(
             return object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return SettingsViewModel(SettingsRepository.getInstance(appContext)) as T
+                    return SettingsViewModel(
+                        repository = SettingsRepository.getInstance(appContext),
+                        geminiSettingsRepository = GeminiSettingsRepository.getInstance(appContext),
+                        usageCounter = UsageCounter.getInstance(appContext),
+                        geminiService = GeminiService.getInstance(appContext),
+                    ) as T
                 }
             }
         }
