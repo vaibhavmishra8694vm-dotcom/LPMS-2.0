@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.PillShape
@@ -78,6 +80,10 @@ fun NotebookScreen(
     isDrawerOpen: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val chatViewModel: ChatViewModel = viewModel(
+        factory = remember(context) { ChatViewModel.factory(context) },
+    )
     val notebookFlow = remember(notebookId) { notebookViewModel.observeNotebook(notebookId) }
     val notebook by notebookFlow.collectAsStateWithLifecycle(initialValue = null)
     val researchColors = AppTheme.moduleColors.research
@@ -237,12 +243,10 @@ fun NotebookScreen(
                     sourcesViewModel = sourcesViewModel,
                     onOpenSourceViewer = onOpenSourceViewer,
                 )
-                1 -> NotebookTabEmptyState(
-                    icon = Icons.Rounded.Forum,
-                    message = stringResource(R.string.notebook_chat_empty),
-                    buttonLabel = stringResource(R.string.notebook_chat_placeholder_btn),
-                    showPlusIcon = false,
-                    testTagPrefix = "notebook_chat",
+                1 -> ChatScreen(
+                    notebookId = notebookId,
+                    chatViewModel = chatViewModel,
+                    onOpenSourceViewer = onOpenSourceViewer,
                 )
                 else -> NotebookTabEmptyState(
                     icon = Icons.Rounded.AutoAwesome,

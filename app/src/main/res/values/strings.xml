@@ -446,4 +446,29 @@
     <string name="settings_gemini_consent_checkbox">I understand</string>
     <string name="settings_gemini_consent_confirm">Continue</string>
     <string name="cd_toggle_api_key_visibility">Show or hide API key</string>
+
+    <!-- Notebook Chat Tab -->
+    <string name="chat_empty_title">Ask a question about your sources</string>
+    <string name="chat_example_1">Summarize the key facts and issues</string>
+    <string name="chat_example_2">What sections or precedents are cited?</string>
+    <string name="chat_example_3">List important dates and deadlines</string>
+    <string name="chat_input_hint">Ask about your sources…</string>
+    <string name="chat_mode_gemini">Gemini</string>
+    <string name="chat_mode_offline">Offline</string>
+    <string name="chat_tokens_today">Tokens today: %1$s</string>
+    <string name="chat_clear_action">Clear chat</string>
+    <string name="chat_no_matches_title">No matching passages in your sources</string>
+    <string name="chat_no_matches_hint">Add sources in the Sources tab or try rephrasing your question.</string>
+    <string name="chat_offline_passages_header">Top %1$d matching passages</string>
+    <string name="chat_sources_used_count">Sources used (%1$d)</string>
+    <string name="chat_answer_disclaimer">AI can be wrong. Verify in the original source.</string>
+    <string name="chat_typing_gemini">Thinking…</string>
+    <string name="chat_typing_offline">Searching sources…</string>
+    <string name="chat_copied_msg">Copied to clipboard</string>
+    <string name="chat_share_chooser_title">Share Answer</string>
+    <string name="cd_send_question">Send question</string>
+    <string name="cd_stop_answer">Stop generating</string>
+    <string name="cd_copy_answer">Copy answer</string>
+    <string name="cd_share_answer">Share answer</string>
+    <string name="cd_open_citation">Open citation %1$d in %2$s</string>
 </resources>
