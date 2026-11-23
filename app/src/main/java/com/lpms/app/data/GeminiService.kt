@@ -53,7 +53,7 @@ sealed class GeminiError(val userMessage: String) {
     ) : GeminiError(message)
 
     data class InvalidModel(
-        val message: String = "Model not found or invalid model name. Check Settings or tap Reset.",
+        val message: String = GeminiModelCatalog.UNAVAILABLE_MODEL_MESSAGE,
     ) : GeminiError(message)
 
     data class ServerError(
@@ -92,6 +92,7 @@ class GeminiService(
         userText: String,
         maxOutputTokens: Int? = null,
         applyQuestionSanitizer: Boolean? = null,
+        modelOverride: String? = null,
     ): GeminiResult = withContext(Dispatchers.IO) {
         val settings = settingsRepository.getSettingsSnapshot()
         if (!settings.privacyConsentGiven) {
@@ -103,7 +104,9 @@ class GeminiService(
             return@withContext GeminiResult.Failure(GeminiError.NoApiKey())
         }
 
-        val model = settings.modelName.trim().ifBlank { GeminiSettingsRepository.DEFAULT_GEMINI_MODEL }
+        val model = (modelOverride ?: settings.modelName)
+            .trim()
+            .ifBlank { GeminiSettingsRepository.DEFAULT_GEMINI_MODEL }
         if (!SAFE_MODEL_NAME_REGEX.matches(model)) {
             return@withContext GeminiResult.Failure(GeminiError.InvalidModel())
         }
@@ -144,13 +147,122 @@ class GeminiService(
     /**
      * Sends a minimal test request to confirm the saved API key and model name work.
      */
-    suspend fun testConnection(): GeminiResult {
+    suspend fun testConnection(modelOverride: String? = null): GeminiResult {
         return generate(
             systemInstruction = "Reply with only the single word OK.",
             userText = "Reply OK.",
             maxOutputTokens = 16,
             applyQuestionSanitizer = false,
+            modelOverride = modelOverride,
         )
+    }
+
+    /**
+     * Fetches the live list of eligible text models from the Gemini API models.list endpoint
+     * using the saved API key in the x-goog-api-key header. Falls back cleanly on any error.
+     */
+    suspend fun fetchAvailableModels(): GeminiModelListResult = withContext(Dispatchers.IO) {
+        val apiKey = settingsRepository.getApiKey().trim()
+        if (apiKey.isEmpty()) {
+            return@withContext GeminiModelListResult.Fallback(
+                models = GeminiModelCatalog.fallbackModels,
+            )
+        }
+
+        val collected = mutableListOf<GeminiModelInfo>()
+        var pageToken: String? = null
+        var pagesFetched = 0
+
+        try {
+            while (pagesFetched < MAX_MODEL_LIST_PAGES) {
+                pagesFetched++
+                val endpoint = buildString {
+                    append(BASE_URL)
+                    append("?pageSize=100")
+                    if (!pageToken.isNullOrBlank()) {
+                        append("&pageToken=")
+                        append(java.net.URLEncoder.encode(pageToken, "UTF-8"))
+                    }
+                }
+
+                var connection: HttpURLConnection? = null
+                val responseText = try {
+                    val url = URL(endpoint)
+                    connection = (url.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = TIMEOUT_MS
+                        readTimeout = TIMEOUT_MS
+                        doInput = true
+                        useCaches = false
+                        setRequestProperty("Accept", "application/json")
+                        setRequestProperty("x-goog-api-key", apiKey)
+                    }
+                    val code = connection.responseCode
+                    if (code !in 200..299) {
+                        return@withContext GeminiModelListResult.Fallback(
+                            models = GeminiModelCatalog.fallbackModels,
+                        )
+                    }
+                    readResponseBody(connection, isSuccess = true)
+                } finally {
+                    connection?.disconnect()
+                }
+
+                val root = JSONObject(responseText)
+                val modelsArr = root.optJSONArray("models")
+                if (modelsArr != null) {
+                    for (i in 0 until modelsArr.length()) {
+                        val obj = modelsArr.optJSONObject(i) ?: continue
+                        val rawName = obj.optString("name", "").trim()
+                        val modelId = rawName.removePrefix("models/").trim()
+                        if (modelId.isEmpty()) continue
+
+                        val displayName = obj.optString("displayName", "").trim()
+                            .ifBlank { GeminiModelCatalog.friendlyNameForId(modelId) }
+                        val description = obj.optString("description", "")
+                        val inputLimit = obj.optInt("inputTokenLimit", -1).takeIf { it > 0 }
+                        val methodsArr = obj.optJSONArray("supportedGenerationMethods")
+                        val methods = buildList {
+                            if (methodsArr != null) {
+                                for (m in 0 until methodsArr.length()) {
+                                    methodsArr.optString(m)?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                }
+                            }
+                        }
+
+                        if (GeminiModelCatalog.isEligibleTextModel(
+                                id = modelId,
+                                displayName = displayName,
+                                description = description,
+                                supportedMethods = methods,
+                            )
+                        ) {
+                            collected.add(
+                                GeminiModelInfo(
+                                    id = modelId,
+                                    displayName = displayName,
+                                    inputTokenLimit = inputLimit,
+                                ),
+                            )
+                        }
+                    }
+                }
+
+                pageToken = root.optString("nextPageToken", "").trim().ifBlank { null }
+                if (pageToken == null) break
+            }
+        } catch (_: Exception) {
+            return@withContext GeminiModelListResult.Fallback(
+                models = GeminiModelCatalog.fallbackModels,
+            )
+        }
+
+        val sorted = GeminiModelCatalog.sortModels(collected)
+        if (sorted.isEmpty()) {
+            GeminiModelListResult.Fallback(models = GeminiModelCatalog.fallbackModels)
+        } else {
+            GeminiModelListResult.Live(models = sorted)
+        }
     }
 
     private suspend fun executeRequest(
@@ -386,8 +498,9 @@ class GeminiService(
                 ) -> GeminiError.InvalidApiKey()
             statusCode == 404 -> GeminiError.InvalidModel()
             statusCode == 400 && (
-                lowerMessage.contains("model") &&
-                    (lowerMessage.contains("not found") || lowerMessage.contains("invalid"))
+                lowerMessage.contains("not found") ||
+                    lowerMessage.contains("not supported") ||
+                    (lowerMessage.contains("model") && lowerMessage.contains("invalid"))
                 ) -> GeminiError.InvalidModel()
             statusCode in 500..599 -> GeminiError.ServerError()
             else -> GeminiError.RequestError(
@@ -432,6 +545,7 @@ class GeminiService(
         private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
         private const val TIMEOUT_MS = 30_000
         private const val DEFAULT_TEMPERATURE = 0.2
+        private const val MAX_MODEL_LIST_PAGES = 4
 
         private val SAFE_MODEL_NAME_REGEX = Regex("^[A-Za-z0-9._-]{2,80}$")
         private val BLOCKED_FINISH_REASONS = setOf(

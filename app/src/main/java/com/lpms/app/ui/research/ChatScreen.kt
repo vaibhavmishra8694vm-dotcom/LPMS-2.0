@@ -69,6 +69,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.PillShape
+import com.lpms.app.data.GeminiModelCatalog
 import java.text.NumberFormat
 import kotlinx.coroutines.launch
 
@@ -295,10 +296,16 @@ fun ChatScreen(
                                 ),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
+                        val modeLabel = if (isGeminiOn) {
+                            stringResource(
+                                R.string.chat_mode_gemini_with_model,
+                                GeminiModelCatalog.shortBadgeLabel(geminiSettings.modelName),
+                            )
+                        } else {
+                            stringResource(R.string.chat_mode_offline)
+                        }
                         Text(
-                            text = stringResource(
-                                if (isGeminiOn) R.string.chat_mode_gemini else R.string.chat_mode_offline,
-                            ),
+                            text = modeLabel,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.Medium,
                             ),

@@ -104,6 +104,7 @@ import com.lpms.app.data.DiaryStartMode
 import com.lpms.app.data.TextSizeOption
 import com.lpms.app.data.ThemeMode
 import com.lpms.app.ui.components.lpmsTonalTextFieldColors
+import com.lpms.app.ui.settings.GeminiModelPickerSheet
 import com.lpms.app.ui.settings.GeminiPrivacyConsentDialog
 import com.lpms.app.ui.settings.GeminiSettingsSection
 import com.lpms.app.ui.settings.SettingsViewModel
@@ -144,12 +145,14 @@ fun SettingsScreen(
     val savedApiKey by settingsViewModel.savedApiKey.collectAsStateWithLifecycle()
     val dailyGeminiUsage by settingsViewModel.dailyGeminiUsage.collectAsStateWithLifecycle()
     val geminiTestState by settingsViewModel.geminiTestState.collectAsStateWithLifecycle()
+    val modelPickerState by settingsViewModel.modelPickerState.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
         settingsViewModel.refreshGeminiState()
     }
 
     var activeDialog by remember { mutableStateOf<SettingsDialog?>(null) }
+    var showModelPickerSheet by remember { mutableStateOf(false) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
 
     val appVersion = remember(context) {
@@ -358,6 +361,7 @@ fun SettingsScreen(
                         savedApiKey = savedApiKey,
                         usage = dailyGeminiUsage,
                         testState = geminiTestState,
+                        availableModels = modelPickerState.models,
                         onToggleUseGemini = { enable ->
                             if (enable && !geminiSettings.privacyConsentGiven) {
                                 activeDialog = SettingsDialog.GEMINI_CONSENT_ENABLE
@@ -381,8 +385,11 @@ fun SettingsScreen(
                                 }
                             }
                         },
-                        onSaveModelName = settingsViewModel::setGeminiModelName,
-                        onResetModelName = settingsViewModel::resetGeminiModelName,
+                        onClickModel = {
+                            settingsViewModel.clearModelSelectionError()
+                            showModelPickerSheet = true
+                            settingsViewModel.loadGeminiModels(forceRefresh = false)
+                        },
                         onClickMaxAnswerLength = {
                             activeDialog = SettingsDialog.GEMINI_MAX_LENGTH
                         },
@@ -875,6 +882,29 @@ fun SettingsScreen(
                 TextButton(onClick = { pendingImportUri = null }) {
                     Text(stringResource(R.string.diary_cancel))
                 }
+            },
+        )
+    }
+
+    if (showModelPickerSheet) {
+        val modelSavedMsg = stringResource(R.string.settings_gemini_model_saved_msg)
+        GeminiModelPickerSheet(
+            uiState = modelPickerState,
+            selectedModelId = geminiSettings.modelName,
+            onSelectModel = { modelId ->
+                settingsViewModel.selectGeminiModel(modelId) {
+                    showModelPickerSheet = false
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar(modelSavedMsg)
+                    }
+                }
+            },
+            onRefreshList = {
+                settingsViewModel.loadGeminiModels(forceRefresh = true)
+            },
+            onDismiss = {
+                showModelPickerSheet = false
+                settingsViewModel.clearModelSelectionError()
             },
         )
     }

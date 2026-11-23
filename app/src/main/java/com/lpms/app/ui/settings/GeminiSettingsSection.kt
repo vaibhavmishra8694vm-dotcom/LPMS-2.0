@@ -27,7 +27,6 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.PrivacyTip
-import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.ShortText
 import androidx.compose.material.icons.rounded.Tune
@@ -78,8 +77,9 @@ import com.example.ui.theme.CardCornerShape
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.PillShape
 import com.lpms.app.data.DailyGeminiUsage
+import com.lpms.app.data.GeminiModelCatalog
+import com.lpms.app.data.GeminiModelInfo
 import com.lpms.app.data.GeminiSettings
-import com.lpms.app.data.GeminiSettingsRepository
 import com.lpms.app.ui.components.lpmsTonalTextFieldColors
 import java.text.NumberFormat
 
@@ -89,11 +89,11 @@ fun GeminiSettingsSection(
     savedApiKey: String,
     usage: DailyGeminiUsage,
     testState: GeminiConnectionTestState,
+    availableModels: List<GeminiModelInfo>,
     onToggleUseGemini: (Boolean) -> Unit,
     onSaveApiKey: (String) -> Unit,
     onRemoveApiKey: () -> Unit,
-    onSaveModelName: (String) -> Unit,
-    onResetModelName: () -> Unit,
+    onClickModel: () -> Unit,
     onClickMaxAnswerLength: () -> Unit,
     onToggleSanitizeQuestions: (Boolean) -> Unit,
     onTestConnection: () -> Unit,
@@ -107,20 +107,17 @@ fun GeminiSettingsSection(
 
     var apiKeyDraft by remember { mutableStateOf(savedApiKey) }
     var apiKeyVisible by remember { mutableStateOf(false) }
-    var modelDraft by remember { mutableStateOf(geminiSettings.modelName) }
 
     LaunchedEffect(savedApiKey) {
         apiKeyDraft = savedApiKey
     }
-    LaunchedEffect(geminiSettings.modelName) {
-        modelDraft = geminiSettings.modelName
-    }
 
     val clipboardEmptyMsg = stringResource(R.string.settings_gemini_clipboard_empty)
-    val modelSavedMsg = stringResource(R.string.settings_gemini_model_saved_msg)
-    val modelResetMsg = stringResource(R.string.settings_gemini_model_reset_msg)
     val counterResetMsg = stringResource(R.string.settings_gemini_counter_reset_msg)
     val numberFormat = remember { NumberFormat.getIntegerInstance() }
+    val selectedModelFriendlyName = remember(geminiSettings.modelName, availableModels) {
+        GeminiModelCatalog.friendlyNameForId(geminiSettings.modelName, availableModels)
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
@@ -349,104 +346,57 @@ fun GeminiSettingsSection(
 
                 GeminiGroupDivider()
 
-                // 3. Model name with Reset button
-                Column(
+                // 3. Model picker row
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .heightIn(min = 68.dp)
+                        .clickable(onClick = onClickModel)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .testTag("settings_gemini_model_row"),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        GeminiIconBadge(
-                            icon = Icons.Rounded.Tune,
-                            tint = accent.content,
-                            bg = accent.container,
-                        )
-                        Spacer(modifier = Modifier.width(14.dp))
+                    GeminiIconBadge(
+                        icon = Icons.Rounded.Tune,
+                        tint = accent.content,
+                        bg = accent.container,
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = stringResource(R.string.settings_gemini_model_label),
+                            text = stringResource(R.string.settings_gemini_model_row_label),
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Medium,
                             ),
                             color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = selectedModelFriendlyName,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = geminiSettings.modelName,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    TextField(
-                        value = modelDraft,
-                        onValueChange = { modelDraft = it },
-                        placeholder = {
-                            Text(stringResource(R.string.settings_gemini_model_hint))
-                        },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = lpmsTonalTextFieldColors(accentColor = accent.content),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("gemini_model_input"),
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
                     )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    val trimmedModel = modelDraft.trim()
-                    val isModelDirty =
-                        trimmedModel.isNotBlank() && trimmedModel != geminiSettings.modelName
-                    val isDefaultModel =
-                        trimmedModel == GeminiSettingsRepository.DEFAULT_GEMINI_MODEL &&
-                            geminiSettings.modelName == GeminiSettingsRepository.DEFAULT_GEMINI_MODEL
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Button(
-                            onClick = {
-                                onSaveModelName(trimmedModel)
-                                onShowMessage(modelSavedMsg)
-                            },
-                            enabled = isModelDirty,
-                            shape = PillShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = accent.content,
-                                contentColor = accent.onAccent,
-                            ),
-                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("gemini_model_save_button"),
-                        ) {
-                            Text(stringResource(R.string.action_save))
-                        }
-
-                        OutlinedButton(
-                            onClick = {
-                                modelDraft = GeminiSettingsRepository.DEFAULT_GEMINI_MODEL
-                                onResetModelName()
-                                onShowMessage(modelResetMsg)
-                            },
-                            enabled = !isDefaultModel,
-                            shape = PillShape,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("gemini_model_reset_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.RestartAlt,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.action_reset))
-                        }
-                    }
                 }
 
                 GeminiGroupDivider()

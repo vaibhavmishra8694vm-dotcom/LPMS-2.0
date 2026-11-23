@@ -45,6 +45,7 @@ enum class AnswerLengthOption(
 data class GeminiSettings(
     val hasApiKey: Boolean = false,
     val modelName: String = GeminiSettingsRepository.DEFAULT_GEMINI_MODEL,
+    val hasExplicitModel: Boolean = false,
     val maxAnswerLength: AnswerLengthOption = AnswerLengthOption.NORMAL,
     val useGeminiForAnswers: Boolean = false,
     val sanitizeQuestions: Boolean = true,
@@ -86,6 +87,7 @@ class GeminiSettingsRepository(
         GeminiSettings(
             hasApiKey = hasKey,
             modelName = rawModel.ifBlank { DEFAULT_GEMINI_MODEL },
+            hasExplicitModel = rawModel.isNotBlank(),
             maxAnswerLength = AnswerLengthOption.fromKey(prefs[Keys.MAX_ANSWER_LENGTH]),
             useGeminiForAnswers = prefs[Keys.USE_GEMINI] ?: false,
             sanitizeQuestions = prefs[Keys.SANITIZE_QUESTIONS] ?: true,
@@ -143,7 +145,7 @@ class GeminiSettingsRepository(
     }
 
     companion object {
-        const val DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
+        val DEFAULT_GEMINI_MODEL: String = GeminiModelCatalog.defaultModelId
         const val SECRET_PREFS_NAME = "lpms_gemini_secret"
 
         @Volatile

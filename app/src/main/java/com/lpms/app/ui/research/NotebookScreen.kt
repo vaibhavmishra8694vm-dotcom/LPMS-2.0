@@ -84,6 +84,9 @@ fun NotebookScreen(
     val chatViewModel: ChatViewModel = viewModel(
         factory = remember(context) { ChatViewModel.factory(context) },
     )
+    val studioViewModel: StudioViewModel = viewModel(
+        factory = remember(context) { StudioViewModel.factory(context) },
+    )
     val notebookFlow = remember(notebookId) { notebookViewModel.observeNotebook(notebookId) }
     val notebook by notebookFlow.collectAsStateWithLifecycle(initialValue = null)
     val researchColors = AppTheme.moduleColors.research
@@ -248,12 +251,11 @@ fun NotebookScreen(
                     chatViewModel = chatViewModel,
                     onOpenSourceViewer = onOpenSourceViewer,
                 )
-                else -> NotebookTabEmptyState(
-                    icon = Icons.Rounded.AutoAwesome,
-                    message = stringResource(R.string.notebook_studio_empty),
-                    buttonLabel = stringResource(R.string.notebook_studio_placeholder_btn),
-                    showPlusIcon = false,
-                    testTagPrefix = "notebook_studio",
+                else -> StudioScreen(
+                    notebookId = notebookId,
+                    notebookTitle = notebook?.title ?: stringResource(R.string.research_untitled_notebook),
+                    studioViewModel = studioViewModel,
+                    onOpenSourceViewer = onOpenSourceViewer,
                 )
             }
         }

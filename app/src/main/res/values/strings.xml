@@ -471,4 +471,51 @@
     <string name="cd_copy_answer">Copy answer</string>
     <string name="cd_share_answer">Share answer</string>
     <string name="cd_open_citation">Open citation %1$d in %2$s</string>
+
+    <!-- Notebook Studio Tab -->
+    <string name="studio_scope_all_enabled">All enabled sources</string>
+    <string name="studio_tool_summary">Summary</string>
+    <string name="studio_tool_summary_desc">Concise overview</string>
+    <string name="studio_tool_key_points">Key points</string>
+    <string name="studio_tool_key_points_desc">Top takeaways</string>
+    <string name="studio_tool_faq">FAQ</string>
+    <string name="studio_tool_faq_desc">5 Q&amp;A pairs</string>
+    <string name="studio_tool_section_list">Section list</string>
+    <string name="studio_tool_section_list_desc">Acts &amp; sections</string>
+    <string name="studio_empty_message">Create a summary, key points or an FAQ from your sources.</string>
+    <string name="studio_outputs_header">Session outputs</string>
+    <string name="studio_generating_format">Generating %1$s…</string>
+    <string name="studio_confirm_title">Confirm Gemini request</string>
+    <string name="studio_confirm_tokens_message">About %1$s tokens will be used. Send?</string>
+    <string name="studio_confirm_send">Send</string>
+    <string name="studio_faq_needs_gemini">FAQ needs Gemini. Turn it on in Settings.</string>
+    <string name="studio_try_key_points">Create Key points instead</string>
+    <string name="studio_garbled_chip">Source text looks garbled, run OCR first</string>
+    <string name="studio_no_sources_msg">No ready text in selected sources. Add or enable sources first.</string>
+    <string name="studio_no_sections_found">No section, order, or article references were found in the selected sources.</string>
+    <string name="studio_action_copy">Copy</string>
+    <string name="studio_action_share">Share</string>
+    <string name="studio_action_save_note">Save to note</string>
+    <string name="studio_action_export_pdf">Export PDF</string>
+    <string name="studio_action_save_downloads">Save to Downloads</string>
+    <string name="studio_export_notebook_pdf">Export notebook PDF</string>
+    <string name="studio_saved_note_msg">Saved to Sources as a note.</string>
+    <string name="studio_saved_downloads_msg">Saved to Downloads: %1$s</string>
+    <string name="studio_pdf_export_failed">Could not export PDF.</string>
+    <string name="studio_output_disclaimer">AI or automatic summaries can be wrong. Verify in the original source.</string>
+    <string name="cd_studio_output_menu">Output actions</string>
+    <string name="cd_studio_scope">Select source scope</string>
+
+    <!-- Gemini Model Picker -->
+    <string name="settings_gemini_model_row_label">Model</string>
+    <string name="settings_gemini_model_sheet_title">Choose model</string>
+    <string name="settings_gemini_model_refresh">Refresh list</string>
+    <string name="settings_gemini_model_custom_button">Enter custom model id</string>
+    <string name="settings_gemini_model_custom_hint">e.g. gemini-3.5-flash-lite</string>
+    <string name="settings_gemini_model_custom_apply">Use model</string>
+    <string name="settings_gemini_model_fallback_note">Could not load the live list.</string>
+    <string name="settings_gemini_model_checking">Checking model availability…</string>
+    <string name="settings_gemini_model_unavailable">This model is not available for your key. Pick another model.</string>
+    <string name="settings_gemini_pricing_link">Check current prices and free limits at ai.google.dev/pricing</string>
+    <string name="chat_mode_gemini_with_model">Gemini · %1$s</string>
 </resources>
