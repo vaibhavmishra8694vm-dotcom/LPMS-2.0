@@ -66,7 +66,7 @@ import com.lpms.app.data.LpmsSettings
 import com.lpms.app.ui.cases.AddEditCaseSheet
 import kotlinx.coroutines.launch
 
-private const val QUICK_JUMP_FLIP_MS = 360
+private const val QUICK_JUMP_FLIP_MS = 450
 
 private sealed interface DatePickerTarget {
     data object JumpCalendar : DatePickerTarget
@@ -313,13 +313,16 @@ fun DiaryScreen(
                 modifier = Modifier.bookFlipDragZone(
                     state = flipState,
                     enabled = !isEditingCell,
+                    useVerticalTouchForTilt = false,
+                    onDragFlipStart = ::flushBeforeFlip,
                 ),
             )
 
-            // Rotating book page content area (only 1 layer idle, strictly 2 layers while flipping)
+            // Realistic flat front-view book page curl area (1 layer idle, strictly 2 layers while curling)
             BookPageFlipContainer(
                 state = flipState,
                 gesturesEnabled = !isEditingCell,
+                onBeforeDragStart = ::flushBeforeFlip,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),

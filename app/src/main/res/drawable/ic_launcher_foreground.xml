@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/lpms_launcher_icon"
+        android:drawable="@drawable/lpms_legal_icon_1795576034787"
         android:gravity="center" />
 </layer-list>

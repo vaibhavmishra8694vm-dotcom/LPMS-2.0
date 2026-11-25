@@ -280,9 +280,9 @@
     <string name="settings_diary_start_label">Start on</string>
     <string name="settings_diary_week_number_label">Show week number</string>
     <string name="settings_diary_week_number_desc">Display week and day-of-year at the top of each diary page</string>
-    <string name="settings_diary_flip_anim_label">Page flip animation</string>
-    <string name="settings_diary_flip_anim_desc">Realistic 3D book page turn when changing diary dates</string>
-    <string name="settings_diary_flip_haptic_label">Page flip haptic</string>
+    <string name="settings_diary_flip_anim_label">Page curl animation</string>
+    <string name="settings_diary_flip_anim_desc">Realistic book page curl when changing diary dates (Off uses a simple fade)</string>
+    <string name="settings_diary_flip_haptic_label">Page curl haptic</string>
     <string name="settings_diary_flip_haptic_desc">Subtle vibration feedback when a page turn completes</string>
     <string name="settings_section_cases">Cases</string>
     <string name="settings_default_court_label">Default court</string>
