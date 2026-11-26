@@ -1,6 +1,17 @@
 package com.lpms.app.ui.diary
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,12 +25,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material3.AlertDialog
@@ -34,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,8 +61,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -56,7 +73,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.CardCornerShape
+import com.example.ui.theme.DiaryGridLine
 import com.example.ui.theme.DiaryPageBg
+import com.example.ui.theme.LpmsNavy
 import com.example.ui.theme.PillShape
 import com.lpms.app.data.CaseDetailData
 import com.lpms.app.data.DiaryDate
@@ -65,8 +84,6 @@ import com.lpms.app.data.DiaryStartMode
 import com.lpms.app.data.LpmsSettings
 import com.lpms.app.ui.cases.AddEditCaseSheet
 import kotlinx.coroutines.launch
-
-private const val QUICK_JUMP_CURL_MS = 420
 
 private sealed interface DatePickerTarget {
     data object JumpCalendar : DatePickerTarget
@@ -113,19 +130,16 @@ fun DiaryScreen(
             }
     }
 
-    val curlState = rememberPageCurlState(
-        initialDate = startIso,
-        animationEnabled = settings.diaryPageFlipAnimation,
-        hapticEnabled = settings.diaryPageFlipHaptic,
-    )
+    var currentDate by remember(instanceId, startIso) { mutableStateOf(startIso) }
     val focusManager = LocalFocusManager.current
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
 
     // Remember active date for this Diary instance and persist last viewed date in Settings
-    LaunchedEffect(instanceId, curlState.currentDate) {
-        diaryViewModel.saveDateForInstance(instanceId, curlState.currentDate)
-        onLastViewedDateChanged(curlState.currentDate)
+    LaunchedEffect(instanceId, currentDate) {
+        diaryViewModel.saveDateForInstance(instanceId, currentDate)
+        onLastViewedDateChanged(currentDate)
     }
 
     val datesWithCases by diaryViewModel.datesWithCases.collectAsStateWithLifecycle()
@@ -141,8 +155,7 @@ fun DiaryScreen(
     val isImeOpen = WindowInsets.ime.getBottom(density) > 0
     val isEditingCell = focusedCells.isNotEmpty() || isImeOpen
 
-    // Pre-subscribe adjacent dates so drag curls reveal populated pages immediately
-    val currentDate = curlState.currentDate
+    // Pre-subscribe adjacent dates so page slides reveal populated rows immediately
     val prevDate = remember(currentDate) { DiaryDate.addDays(currentDate, -1) }
     val nextDate = remember(currentDate) { DiaryDate.addDays(currentDate, 1) }
 
@@ -154,22 +167,6 @@ fun DiaryScreen(
     val prevEntries by prevEntriesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val nextEntries by nextEntriesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
 
-    // Also subscribe to arbitrary calendar/Today jump destination while curling
-    val jumpTargetDate = curlState.activeSession?.toDate
-    val isArbitraryJumpTarget = jumpTargetDate != null &&
-        jumpTargetDate != currentDate &&
-        jumpTargetDate != prevDate &&
-        jumpTargetDate != nextDate
-    val jumpEntriesFlow = remember(jumpTargetDate, isArbitraryJumpTarget) {
-        if (isArbitraryJumpTarget) {
-            diaryViewModel.observeEntriesForDate(jumpTargetDate)
-        } else {
-            null
-        }
-    }
-    val jumpEntries by (jumpEntriesFlow?.collectAsStateWithLifecycle(initialValue = emptyList())
-        ?: remember { mutableStateOf(emptyList()) })
-
     fun flushBeforeFlip() {
         flushSaveTrigger++
         focusManager.clearFocus(force = true)
@@ -177,23 +174,25 @@ fun DiaryScreen(
     }
 
     fun jumpToDate(targetIsoDate: String) {
-        if (targetIsoDate == curlState.currentDate && !curlState.isCurling) return
+        if (targetIsoDate == currentDate) return
         flushBeforeFlip()
-        curlState.curlToDate(targetDate = targetIsoDate, durationMs = QUICK_JUMP_CURL_MS)
+        currentDate = targetIsoDate
+        if (settings.diaryPageFlipHaptic) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
     }
 
     fun flipPreviousDay() {
-        flushBeforeFlip()
-        curlState.curlPrevious()
+        jumpToDate(DiaryDate.addDays(currentDate, -1))
     }
 
     fun flipNextDay() {
-        flushBeforeFlip()
-        curlState.curlNext()
+        jumpToDate(DiaryDate.addDays(currentDate, 1))
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
+    Box(modifier = modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         // Exclude IME from Scaffold insets so we apply imePadding() exactly ONCE on the diary body
         contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.ime),
@@ -290,10 +289,32 @@ fun DiaryScreen(
         },
     ) { innerPadding ->
         // Printed Indian Advocate's Diary page stays crisp white even in dark mode
-        PageCurlTransition(
-            state = curlState,
-            gesturesEnabled = !isEditingCell && !isDrawerOpen,
-            onBeforeDragStart = ::flushBeforeFlip,
+        AnimatedContent(
+            targetState = currentDate,
+            transitionSpec = {
+                if (settings.diaryPageFlipAnimation) {
+                    val isForward = targetState > initialState
+                    val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                        durationMillis = 240,
+                        easing = FastOutSlowInEasing,
+                    )
+                    if (isForward) {
+                        (slideInHorizontally(animationSpec = slideSpec) { it } +
+                            fadeIn(animationSpec = tween(200))) togetherWith
+                            (slideOutHorizontally(animationSpec = slideSpec) { -it } +
+                                fadeOut(animationSpec = tween(180)))
+                    } else {
+                        (slideInHorizontally(animationSpec = slideSpec) { -it } +
+                            fadeIn(animationSpec = tween(200))) togetherWith
+                            (slideOutHorizontally(animationSpec = slideSpec) { it } +
+                                fadeOut(animationSpec = tween(180)))
+                    }
+                } else {
+                    fadeIn(animationSpec = tween(180)) togetherWith
+                        fadeOut(animationSpec = tween(160))
+                }.using(SizeTransform(clip = true))
+            },
+            label = "diary_page_transition",
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
@@ -301,13 +322,18 @@ fun DiaryScreen(
                 .background(DiaryPageBg),
         ) { pageDate ->
             val pageHeaderInfo = remember(pageDate) { DiaryDate.headerInfo(pageDate) }
-            val pageEntries = when (pageDate) {
+            val pageEntriesFlow = remember(pageDate) {
+                diaryViewModel.observeEntriesForDate(pageDate)
+            }
+            val preloadedEntries = when (pageDate) {
                 currentDate -> currentEntries
                 prevDate -> prevEntries
                 nextDate -> nextEntries
-                jumpTargetDate -> jumpEntries
                 else -> emptyList()
             }
+            val pageEntries by pageEntriesFlow.collectAsStateWithLifecycle(
+                initialValue = preloadedEntries,
+            )
 
             Column(
                 modifier = Modifier
@@ -383,6 +409,61 @@ fun DiaryScreen(
                         .fillMaxWidth()
                         .weight(1f),
                 )
+            }
+        }
+    }
+
+        // Floating compact Previous / Next Day control in bottom-right corner
+        AnimatedVisibility(
+            visible = !isEditingCell,
+            enter = fadeIn(animationSpec = tween(160)),
+            exit = fadeOut(animationSpec = tween(120)),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 16.dp, bottom = 16.dp),
+        ) {
+            Surface(
+                shape = PillShape,
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, DiaryGridLine),
+                shadowElevation = 3.dp,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = ::flipPreviousDay,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("diary_fab_prev_day"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                            contentDescription = stringResource(R.string.cd_prev_day),
+                            tint = LpmsNavy,
+                        )
+                    }
+
+                    VerticalDivider(
+                        modifier = Modifier.height(22.dp),
+                        thickness = 1.dp,
+                        color = DiaryGridLine,
+                    )
+
+                    IconButton(
+                        onClick = ::flipNextDay,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("diary_fab_next_day"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = stringResource(R.string.cd_next_day),
+                            tint = LpmsNavy,
+                        )
+                    }
+                }
             }
         }
     }
