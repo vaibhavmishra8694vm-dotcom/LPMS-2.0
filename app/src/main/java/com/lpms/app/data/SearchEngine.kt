@@ -16,6 +16,7 @@ data class SearchResult(
     val snippet: String,
     val highlightRanges: List<IntRange>,
     val score: Double,
+    val usedExpansions: List<String> = emptyList(),
 )
 
 data class ParsedSearchQuery(
@@ -43,10 +44,18 @@ class SearchEngine(
         val parsed = parseQuery(query)
         if (parsed.isEmpty || limit <= 0) return emptyList()
 
+        val hasQuotes = query.contains('"') || query.contains('“') || query.contains('”')
         val rawLimit = max(limit * 6, 60)
         val andFtsQuery = buildFtsQuery(parsed, useOr = false)
 
         val candidatesById = LinkedHashMap<Long, ScoredCandidate>()
+        var cachedEnabledChunks: List<ChunkWithSource>? = null
+
+        suspend fun getEnabledChunks(): List<ChunkWithSource> {
+            return cachedEnabledChunks ?: chunkDao.getEnabledChunksInNotebook(notebookId).also {
+                cachedEnabledChunks = it
+            }
+        }
 
         if (andFtsQuery.isNotBlank()) {
             val rows = runCatching {
@@ -75,6 +84,7 @@ class SearchEngine(
                     pageNumber = row.pageNumber,
                     text = row.text,
                     score = boostedScore,
+                    isDirect = true,
                 )
             }
         }
@@ -109,29 +119,95 @@ class SearchEngine(
                         pageNumber = row.pageNumber,
                         text = row.text,
                         score = boostedScore,
+                        isDirect = true,
                     )
                 }
             }
         }
 
-        // Unicode / Devanagari fallback when FTS4 tokenizer misses combining matras or punctuation
+        // Unicode / Devanagari fallback when FTS4 tokenizer misses combining matras, punctuation, or Devanagari digits
         if (candidatesById.isEmpty()) {
-            val enabledChunks = chunkDao.getEnabledChunksInNotebook(notebookId)
-            val fallbackScored = scoreFallbackChunks(enabledChunks, parsed)
+            val enabledChunks = getEnabledChunks()
+            val fallbackScored = scoreFallbackChunks(enabledChunks, parsed, isDirect = true)
             for (candidate in fallbackScored) {
                 candidatesById[candidate.chunkId] = candidate
             }
         }
 
+        // Legal query expansion when fewer than 3 direct hits on unquoted queries
+        var usedExpansions = emptyList<String>()
+        var expandedHighlightParsed: ParsedSearchQuery? = null
+        if (!hasQuotes && candidatesById.size < 3) {
+            val expansion = LegalQueryExpander.expand(query)
+            if (!expansion.isEmpty) {
+                usedExpansions = expansion.displayLabels
+                expandedHighlightParsed = buildExpansionHighlightParsed(parsed, expansion.searchPhrases)
+
+                val expansionFtsQuery = buildExpansionFtsQuery(expansion.searchPhrases)
+                var addedViaFts = 0
+                if (expansionFtsQuery.isNotBlank()) {
+                    val rows = runCatching {
+                        chunkDao.searchFtsWithMatchInfo(
+                            notebookId = notebookId,
+                            ftsQuery = expansionFtsQuery,
+                            rawLimit = rawLimit,
+                        )
+                    }.getOrDefault(emptyList())
+
+                    for (row in rows) {
+                        if (candidatesById.containsKey(row.chunkId)) continue
+                        if (!matchesAnyExpansionPhrase(row.text, expansion.searchPhrases)) continue
+                        val baseScore = computeBm25FromMatchInfo(row.matchInfo) * 0.65
+                        val boostedScore = applyExpansionBoosts(
+                            baseScore = baseScore,
+                            text = row.text,
+                            sourceTitle = row.sourceTitle,
+                            phrases = expansion.searchPhrases,
+                        )
+                        candidatesById[row.chunkId] = ScoredCandidate(
+                            chunkId = row.chunkId,
+                            sourceId = row.sourceId,
+                            sourceTitle = row.sourceTitle,
+                            sourceType = row.sourceType,
+                            chunkIndex = row.chunkIndex,
+                            pageNumber = row.pageNumber,
+                            text = row.text,
+                            score = boostedScore,
+                            isDirect = false,
+                        )
+                        addedViaFts++
+                    }
+                }
+
+                // Devanagari / punctuation fallback for expanded phrases if FTS missed them
+                if (addedViaFts == 0) {
+                    val enabledChunks = getEnabledChunks()
+                    val fallbackExpanded = scoreExpansionFallbackChunks(
+                        chunks = enabledChunks,
+                        phrases = expansion.searchPhrases,
+                    )
+                    for (candidate in fallbackExpanded) {
+                        if (!candidatesById.containsKey(candidate.chunkId)) {
+                            candidatesById[candidate.chunkId] = candidate
+                        }
+                    }
+                }
+            }
+        }
+
+        val combinedHighlightParsed = expandedHighlightParsed ?: parsed
+
         return candidatesById.values
             .sortedWith(
-                compareByDescending<ScoredCandidate> { it.score }
+                compareByDescending<ScoredCandidate> { it.isDirect }
+                    .thenByDescending { it.score }
                     .thenBy { it.sourceId }
                     .thenBy { it.chunkIndex },
             )
             .take(limit)
             .map { candidate ->
-                val (snippet, highlightRanges) = buildHighlightedSnippet(candidate.text, parsed)
+                val snippetQuery = if (candidate.isDirect) parsed else combinedHighlightParsed
+                val (snippet, highlightRanges) = buildHighlightedSnippet(candidate.text, snippetQuery)
                 SearchResult(
                     chunkId = candidate.chunkId,
                     sourceId = candidate.sourceId,
@@ -143,6 +219,7 @@ class SearchEngine(
                     snippet = snippet,
                     highlightRanges = highlightRanges,
                     score = candidate.score,
+                    usedExpansions = usedExpansions,
                 )
             }
     }
@@ -156,25 +233,30 @@ class SearchEngine(
         val pageNumber: Int?,
         val text: String,
         val score: Double,
+        val isDirect: Boolean,
     )
 
     private fun scoreFallbackChunks(
         chunks: List<ChunkWithSource>,
         parsed: ParsedSearchQuery,
+        isDirect: Boolean = true,
     ): List<ScoredCandidate> {
         if (chunks.isEmpty()) return emptyList()
         val totalDocs = chunks.size.toDouble()
         val avgLen = chunks.map { it.text.length.coerceAtLeast(1) }.average().coerceAtLeast(1.0)
-        val needles = parsed.phrases + parsed.terms
+        val needles = (parsed.phrases + parsed.terms).map { ExtractiveSummarizer.normalizeDigits(it) }
         if (needles.isEmpty()) return emptyList()
 
         val docFreq = IntArray(needles.size)
         val perChunkCounts = Array(chunks.size) { IntArray(needles.size) }
 
         chunks.forEachIndexed { chunkIdx, chunk ->
-            if (!matchesAllExactPhrases(chunk.text, parsed.phrases)) return@forEachIndexed
+            val normText = ExtractiveSummarizer.normalizeDigits(chunk.text)
+            if (!matchesAllExactPhrases(normText, parsed.phrases.map { ExtractiveSummarizer.normalizeDigits(it) })) {
+                return@forEachIndexed
+            }
             needles.forEachIndexed { needleIdx, needle ->
-                val count = countOccurrencesIgnoreCase(chunk.text, needle)
+                val count = countOccurrencesIgnoreCase(normText, needle)
                 perChunkCounts[chunkIdx][needleIdx] = count
                 if (count > 0) docFreq[needleIdx]++
             }
@@ -185,7 +267,6 @@ class SearchEngine(
         val results = mutableListOf<ScoredCandidate>()
 
         chunks.forEachIndexed { chunkIdx, chunk ->
-            if (!matchesAllExactPhrases(chunk.text, parsed.phrases)) return@forEachIndexed
             val counts = perChunkCounts[chunkIdx]
             var matchedTerms = 0
             var bm25 = 0.0
@@ -219,12 +300,73 @@ class SearchEngine(
                         pageNumber = chunk.pageNumber,
                         text = chunk.text,
                         score = score,
+                        isDirect = isDirect,
                     ),
                 )
             }
         }
 
         return results
+    }
+
+    private fun scoreExpansionFallbackChunks(
+        chunks: List<ChunkWithSource>,
+        phrases: List<String>,
+    ): List<ScoredCandidate> {
+        if (chunks.isEmpty() || phrases.isEmpty()) return emptyList()
+        val results = mutableListOf<ScoredCandidate>()
+        for (chunk in chunks) {
+            val normText = ExtractiveSummarizer.normalizeDigits(chunk.text)
+            var hits = 0
+            for (phrase in phrases) {
+                val normPhrase = ExtractiveSummarizer.normalizeDigits(phrase)
+                hits += countOccurrencesIgnoreCase(normText, normPhrase)
+            }
+            if (hits > 0) {
+                val score = applyExpansionBoosts(
+                    baseScore = 0.5 + (0.25 * hits.coerceAtMost(6)),
+                    text = chunk.text,
+                    sourceTitle = chunk.sourceTitle,
+                    phrases = phrases,
+                )
+                results.add(
+                    ScoredCandidate(
+                        chunkId = chunk.chunkId,
+                        sourceId = chunk.sourceId,
+                        sourceTitle = chunk.sourceTitle,
+                        sourceType = chunk.sourceType,
+                        chunkIndex = chunk.chunkIndex,
+                        pageNumber = chunk.pageNumber,
+                        text = chunk.text,
+                        score = score,
+                        isDirect = false,
+                    ),
+                )
+            }
+        }
+        return results
+    }
+
+    private fun applyExpansionBoosts(
+        baseScore: Double,
+        text: String,
+        sourceTitle: String,
+        phrases: List<String>,
+    ): Double {
+        var score = baseScore.coerceAtLeast(0.05)
+        val normText = ExtractiveSummarizer.normalizeDigits(text)
+        val normTitle = ExtractiveSummarizer.normalizeDigits(sourceTitle)
+        for (phrase in phrases) {
+            val normPhrase = ExtractiveSummarizer.normalizeDigits(phrase)
+            val hits = countOccurrencesIgnoreCase(normText, normPhrase)
+            if (hits > 0) {
+                score += 1.2 + (0.3 * hits.coerceAtMost(4))
+            }
+            if (normTitle.contains(normPhrase, ignoreCase = true)) {
+                score += 0.6
+            }
+        }
+        return score
     }
 
     private fun applyRelevanceBoosts(
@@ -329,6 +471,52 @@ class SearchEngine(
 
             if (parts.isEmpty()) return ""
             return if (useOr) parts.joinToString(" OR ") else parts.joinToString(" ")
+        }
+
+        fun buildExpansionFtsQuery(phrases: List<String>): String {
+            if (phrases.isEmpty()) return ""
+            val parts = LinkedHashSet<String>()
+            for (phrase in phrases) {
+                val tokens = UNICODE_TOKEN_REGEX.findAll(phrase)
+                    .map { sanitizeFtsToken(it.value) }
+                    .filter { it.isNotEmpty() }
+                    .toList()
+                when {
+                    tokens.size == 1 && !tokens[0].all(Char::isDigit) -> parts.add("${tokens[0]}*")
+                    tokens.size > 1 -> parts.add("\"${tokens.joinToString(" ")}\"")
+                }
+            }
+            return parts.joinToString(" OR ")
+        }
+
+        fun buildExpansionHighlightParsed(
+            base: ParsedSearchQuery,
+            expansionPhrases: List<String>,
+        ): ParsedSearchQuery {
+            val extraPhrases = LinkedHashSet<String>()
+            val extraTerms = LinkedHashSet<String>()
+            extraPhrases.addAll(base.phrases)
+            extraTerms.addAll(base.terms)
+            for (phrase in expansionPhrases) {
+                if (phrase.contains(' ')) {
+                    extraPhrases.add(phrase)
+                } else {
+                    extraTerms.add(phrase)
+                }
+            }
+            return ParsedSearchQuery(
+                phrases = extraPhrases.toList(),
+                terms = extraTerms.toList(),
+            )
+        }
+
+        private fun matchesAnyExpansionPhrase(text: String, phrases: List<String>): Boolean {
+            if (phrases.isEmpty()) return true
+            val normalizedText = ExtractiveSummarizer.normalizeDigits(text).replace(Regex("\\s+"), " ")
+            return phrases.any { phrase ->
+                val normPhrase = ExtractiveSummarizer.normalizeDigits(phrase)
+                normalizedText.contains(normPhrase, ignoreCase = true)
+            }
         }
 
         /**

@@ -6,12 +6,18 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.lpms.app.data.ChunkDao
 import com.lpms.app.data.ChunkWithSource
+import com.lpms.app.data.Chunker
+import com.lpms.app.data.CitationFinder
+import com.lpms.app.data.CitationMatch
 import com.lpms.app.data.ExtractiveSummarizer
 import com.lpms.app.data.GeminiResult
 import com.lpms.app.data.GeminiService
 import com.lpms.app.data.GeminiSettings
 import com.lpms.app.data.GeminiSettingsRepository
+import com.lpms.app.data.KeyFactItem
+import com.lpms.app.data.KeyFactsExtractor
 import com.lpms.app.data.LpmsDatabase
+import com.lpms.app.data.NoteTextExtractor
 import com.lpms.app.data.PdfExporter
 import com.lpms.app.data.SectionFinder
 import com.lpms.app.data.SectionReference
@@ -19,8 +25,11 @@ import com.lpms.app.data.Source
 import com.lpms.app.data.SourceDao
 import com.lpms.app.data.SourceRepository
 import com.lpms.app.data.SourceStatus
+import com.lpms.app.data.SourceType
 import com.lpms.app.data.StudioPdfSection
 import com.lpms.app.data.TextQualityChecker
+import com.lpms.app.data.TimelineEntry
+import com.lpms.app.data.TimelineExtractor
 import com.lpms.app.data.UsageCounter
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -48,6 +57,9 @@ enum class StudioTool(val label: String) {
     KEY_POINTS("Key points"),
     FAQ("FAQ"),
     SECTION_LIST("Section list"),
+    TIMELINE("Timeline"),
+    CASE_CITATIONS("Case citations"),
+    KEY_FACTS("Key facts"),
 }
 
 sealed class StudioScope {
@@ -65,6 +77,10 @@ data class StudioOutput(
     val sourceNames: List<String>,
     val bodyText: String,
     val sections: List<SectionReference> = emptyList(),
+    val timelineEntries: List<TimelineEntry> = emptyList(),
+    val citations: List<CitationMatch> = emptyList(),
+    val keyFacts: List<KeyFactItem> = emptyList(),
+    val isCapped: Boolean = false,
     val noticeChip: String? = null,
     val errorNote: String? = null,
     val offerKeyPointsFallback: Boolean = false,
@@ -106,6 +122,9 @@ class StudioViewModel(
 
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val events: SharedFlow<String> = _events.asSharedFlow()
+
+    private val saveNoteLock = Any()
+    private val sessionSavedNoteKeys = HashSet<String>()
 
     private var activeJob: Job? = null
 
@@ -159,33 +178,139 @@ class StudioViewModel(
                     return@launch
                 }
 
-                // 1. Section list is strictly Offline only, no AI.
-                if (tool == StudioTool.SECTION_LIST) {
-                    val sections = withContext(Dispatchers.Default) {
-                        SectionFinder.findSections(chunks)
-                    }
-                    val bodyText = if (sections.isEmpty()) {
-                        "No section, order, or article references were found in the selected sources."
-                    } else {
-                        sections.joinToString("\n\n") { ref ->
-                            val pagePart = ref.pageNumber?.let { " [p. $it]" }.orEmpty()
-                            "${ref.label}$pagePart — ${ref.snippet}"
+                // 1. Offline regex tools (never call Gemini, never need an API key)
+                when (tool) {
+                    StudioTool.SECTION_LIST -> {
+                        val sections = withContext(Dispatchers.Default) {
+                            SectionFinder.findSections(chunks)
                         }
+                        val bodyText = if (sections.isEmpty()) {
+                            "No section, order, or article references were found in the selected sources."
+                        } else {
+                            sections.joinToString("\n\n") { ref ->
+                                val pagePart = ref.pageNumber?.let { " [p. $it]" }.orEmpty()
+                                "${ref.label}$pagePart — ${ref.snippet}"
+                            }
+                        }
+                        prependOutput(
+                            StudioOutput(
+                                id = outputIdGen.getAndIncrement(),
+                                notebookId = notebookId,
+                                tool = StudioTool.SECTION_LIST,
+                                title = "${tool.label}: $scopeLabel",
+                                modeLabel = MODE_OFFLINE,
+                                createdAtMillis = System.currentTimeMillis(),
+                                sourceNames = sourceNames,
+                                bodyText = bodyText,
+                                sections = sections,
+                            ),
+                        )
+                        return@launch
                     }
-                    prependOutput(
-                        StudioOutput(
-                            id = outputIdGen.getAndIncrement(),
-                            notebookId = notebookId,
-                            tool = StudioTool.SECTION_LIST,
-                            title = "${tool.label}: $scopeLabel",
-                            modeLabel = MODE_OFFLINE,
-                            createdAtMillis = System.currentTimeMillis(),
-                            sourceNames = sourceNames,
-                            bodyText = bodyText,
-                            sections = sections,
-                        ),
-                    )
-                    return@launch
+
+                    StudioTool.TIMELINE -> {
+                        val result = withContext(Dispatchers.Default) {
+                            TimelineExtractor.extractDates(chunks)
+                        }
+                        if (result.mostlyGarbled) {
+                            garbledBannerByNotebook.update { it + (notebookId to true) }
+                        }
+                        val bodyText = if (result.entries.isEmpty()) {
+                            if (result.mostlyGarbled) {
+                                GARBLED_CHIP_TEXT
+                            } else {
+                                "No valid dates were found in the selected sources."
+                            }
+                        } else {
+                            buildTimelineBodyText(result.entries)
+                        }
+                        prependOutput(
+                            StudioOutput(
+                                id = outputIdGen.getAndIncrement(),
+                                notebookId = notebookId,
+                                tool = StudioTool.TIMELINE,
+                                title = "${tool.label}: $scopeLabel",
+                                modeLabel = MODE_OFFLINE,
+                                createdAtMillis = System.currentTimeMillis(),
+                                sourceNames = sourceNames,
+                                bodyText = bodyText,
+                                timelineEntries = result.entries,
+                                isCapped = result.isCapped,
+                                noticeChip = if (result.mostlyGarbled) GARBLED_CHIP_TEXT else null,
+                            ),
+                        )
+                        return@launch
+                    }
+
+                    StudioTool.CASE_CITATIONS -> {
+                        val result = withContext(Dispatchers.Default) {
+                            CitationFinder.findCitations(chunks)
+                        }
+                        if (result.mostlyGarbled) {
+                            garbledBannerByNotebook.update { it + (notebookId to true) }
+                        }
+                        val bodyText = if (result.citations.isEmpty()) {
+                            if (result.mostlyGarbled) {
+                                GARBLED_CHIP_TEXT
+                            } else {
+                                "No case citations or case names were found in the selected sources."
+                            }
+                        } else {
+                            buildCitationsBodyText(result.citations)
+                        }
+                        prependOutput(
+                            StudioOutput(
+                                id = outputIdGen.getAndIncrement(),
+                                notebookId = notebookId,
+                                tool = StudioTool.CASE_CITATIONS,
+                                title = "${tool.label}: $scopeLabel",
+                                modeLabel = MODE_OFFLINE,
+                                createdAtMillis = System.currentTimeMillis(),
+                                sourceNames = sourceNames,
+                                bodyText = bodyText,
+                                citations = result.citations,
+                                isCapped = result.isCapped,
+                                noticeChip = if (result.mostlyGarbled) GARBLED_CHIP_TEXT else null,
+                            ),
+                        )
+                        return@launch
+                    }
+
+                    StudioTool.KEY_FACTS -> {
+                        val result = withContext(Dispatchers.Default) {
+                            KeyFactsExtractor.extractFacts(chunks)
+                        }
+                        if (result.mostlyGarbled) {
+                            garbledBannerByNotebook.update { it + (notebookId to true) }
+                        }
+                        val bodyText = if (result.facts.isEmpty()) {
+                            if (result.mostlyGarbled) {
+                                GARBLED_CHIP_TEXT
+                            } else {
+                                "No amounts, case numbers, or court names were found in the selected sources."
+                            }
+                        } else {
+                            buildKeyFactsBodyText(result.facts)
+                        }
+                        prependOutput(
+                            StudioOutput(
+                                id = outputIdGen.getAndIncrement(),
+                                notebookId = notebookId,
+                                tool = StudioTool.KEY_FACTS,
+                                title = "${tool.label}: $scopeLabel",
+                                modeLabel = MODE_OFFLINE,
+                                createdAtMillis = System.currentTimeMillis(),
+                                sourceNames = sourceNames,
+                                bodyText = bodyText,
+                                keyFacts = result.facts,
+                                isCapped = result.isCapped,
+                                noticeChip = if (result.mostlyGarbled) GARBLED_CHIP_TEXT else null,
+                            ),
+                        )
+                        return@launch
+                    }
+
+                    else -> Unit
                 }
 
                 val settings = geminiSettingsRepository.getSettingsSnapshot()
@@ -359,19 +484,110 @@ class StudioViewModel(
     }
 
     fun saveOutputToNote(output: StudioOutput) {
+        val cleanedBody = NoteTextExtractor.cleanText(output.bodyText)
+        if (cleanedBody.isBlank()) return
+        val title = output.title
+        val normalizedSignature = "${output.notebookId}|$title|${normalizeForComparison(cleanedBody)}"
+
         viewModelScope.launch {
+            val alreadyInMemory = synchronized(saveNoteLock) {
+                normalizedSignature in sessionSavedNoteKeys
+            }
+            if (alreadyInMemory) {
+                _events.tryEmit("Already saved")
+                return@launch
+            }
+
+            val alreadyInDb = withContext(Dispatchers.IO) {
+                val existingNotes = sourceDao.getByNotebookOnce(output.notebookId)
+                    .filter { it.type == SourceType.NOTE && it.title == title }
+                val targetComparable = normalizeForComparison(cleanedBody)
+                existingNotes.any { note ->
+                    val chunks = chunkDao.getBySourceOnce(note.id)
+                    if (chunks.isEmpty()) {
+                        false
+                    } else {
+                        normalizeForComparison(Chunker.mergeChunksToText(chunks)) == targetComparable
+                    }
+                }
+            }
+
+            if (alreadyInDb) {
+                synchronized(saveNoteLock) {
+                    sessionSavedNoteKeys.add(normalizedSignature)
+                }
+                _events.tryEmit("Already saved")
+                return@launch
+            }
+
+            val reserved = synchronized(saveNoteLock) {
+                sessionSavedNoteKeys.add(normalizedSignature)
+            }
+            if (!reserved) {
+                _events.tryEmit("Already saved")
+                return@launch
+            }
+
             runCatching {
                 sourceRepository.addNoteSource(
                     notebookId = output.notebookId,
-                    rawTitle = output.title,
-                    rawBody = output.bodyText,
+                    rawTitle = title,
+                    rawBody = cleanedBody,
                 )
             }.onSuccess {
-                _events.tryEmit("Saved to Sources as a note.")
+                _events.tryEmit("Saved to Sources")
             }.onFailure {
+                synchronized(saveNoteLock) {
+                    sessionSavedNoteKeys.remove(normalizedSignature)
+                }
                 _events.tryEmit("Could not save note.")
             }
         }
+    }
+
+    private fun normalizeForComparison(text: String): String {
+        return text.replace(Regex("\\s+"), " ").trim()
+    }
+
+    private fun buildTimelineBodyText(entries: List<TimelineEntry>): String {
+        val grouped = entries.groupBy { it.year }
+        val sb = StringBuilder()
+        grouped.entries.forEachIndexed { groupIdx, (year, yearEntries) ->
+            if (groupIdx > 0) sb.append("\n\n")
+            sb.append(year).append('\n')
+            yearEntries.forEachIndexed { idx, entry ->
+                if (idx > 0) sb.append('\n')
+                val pagePart = entry.pageNumber?.let { " [p. $it]" }.orEmpty()
+                sb.append("${entry.label}$pagePart — ${entry.snippet}")
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun buildCitationsBodyText(citations: List<CitationMatch>): String {
+        val sb = StringBuilder()
+        sb.append("Found in your documents. Not verified against any law database.\n\n")
+        citations.forEachIndexed { idx, citation ->
+            if (idx > 0) sb.append("\n\n")
+            val pagePart = citation.pageNumber?.let { " [p. $it]" }.orEmpty()
+            sb.append("${citation.label}$pagePart — ${citation.snippet}")
+        }
+        return sb.toString()
+    }
+
+    private fun buildKeyFactsBodyText(facts: List<KeyFactItem>): String {
+        val grouped = facts.groupBy { it.category }
+        val sb = StringBuilder()
+        grouped.entries.forEachIndexed { groupIdx, (category, items) ->
+            if (groupIdx > 0) sb.append("\n\n")
+            sb.append("${category.title} (${items.size})\n")
+            items.forEachIndexed { idx, item ->
+                if (idx > 0) sb.append('\n')
+                val pagePart = item.pageNumber?.let { " [p. $it]" }.orEmpty()
+                sb.append("${item.label}$pagePart — ${item.snippet}")
+            }
+        }
+        return sb.toString()
     }
 
     fun exportOutputPdfAndShare(
@@ -578,7 +794,10 @@ class StudioViewModel(
             StudioTool.FAQ ->
                 "Create exactly 5 short question and answer pairs strictly from the provided source passages. Follow the language of the source text (Hindi, English, or Hinglish). Format each pair as 'Q1: ...' followed by 'A1: ... [p. N]'. Do not invent law, sections, or case names."
 
-            StudioTool.SECTION_LIST -> ""
+            StudioTool.SECTION_LIST,
+            StudioTool.TIMELINE,
+            StudioTool.CASE_CITATIONS,
+            StudioTool.KEY_FACTS -> ""
         }
 
         val sb = StringBuilder()

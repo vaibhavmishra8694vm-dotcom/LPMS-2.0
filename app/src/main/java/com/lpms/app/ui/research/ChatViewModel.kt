@@ -4,15 +4,23 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.lpms.app.data.ChunkDao
+import com.lpms.app.data.Chunker
 import com.lpms.app.data.DailyGeminiUsage
+import com.lpms.app.data.ExtractiveSummarizer
 import com.lpms.app.data.GeminiResult
 import com.lpms.app.data.GeminiService
 import com.lpms.app.data.GeminiSettings
 import com.lpms.app.data.GeminiSettingsRepository
+import com.lpms.app.data.LegalQueryExpander
 import com.lpms.app.data.LpmsDatabase
+import com.lpms.app.data.NoteTextExtractor
 import com.lpms.app.data.QuestionSanitizer
 import com.lpms.app.data.SearchEngine
 import com.lpms.app.data.SearchResult
+import com.lpms.app.data.SourceDao
+import com.lpms.app.data.SourceRepository
+import com.lpms.app.data.SourceType
 import com.lpms.app.data.TextQualityChecker
 import com.lpms.app.data.UsageCounter
 import java.util.concurrent.atomic.AtomicLong
@@ -63,25 +71,32 @@ sealed class ChatMessage {
         val noticeChip: String? = null,
         val errorNote: String? = null,
         val fromCache: Boolean = false,
+        val usedExpansions: List<String> = emptyList(),
     ) : ChatMessage()
 }
 
 /**
  * In-memory session chat controller for a notebook's Chat tab.
  * Uses the existing SearchEngine for top-5 passage retrieval, GeminiService for answers
- * when enabled, LRU-30 in-memory caching, garbled-text detection, and clean Offline fallback.
+ * when enabled, LRU-30 in-memory caching, garbled-text detection, offline brief synthesis,
+ * and Save-as-Note export.
  */
 class ChatViewModel(
     private val searchEngine: SearchEngine,
     private val geminiSettingsRepository: GeminiSettingsRepository,
     private val geminiService: GeminiService,
     private val usageCounter: UsageCounter,
+    private val sourceRepository: SourceRepository,
+    private val sourceDao: SourceDao,
+    private val chunkDao: ChunkDao,
 ) : ViewModel() {
 
     private val messageIdGen = AtomicLong(1L)
     private val messagesByNotebook = MutableStateFlow<Map<Long, List<ChatMessage>>>(emptyMap())
     private val loadingNotebooks = MutableStateFlow<Set<Long>>(emptySet())
     private val activeJobs = mutableMapOf<Long, Job>()
+    private val saveNoteLock = Any()
+    private val sessionSavedNoteKeys = HashSet<String>()
 
     private val cacheLock = Any()
     private val answerCache = object : LinkedHashMap<String, String>(36, 0.75f, true) {
@@ -154,17 +169,23 @@ class ChatViewModel(
                 }
 
                 val passages = buildPassages(results, question)
+                val usedExpansions = results.firstOrNull()?.usedExpansions.orEmpty()
 
                 // Check for garbled text before sending anything to Gemini.
                 if (arePassagesGarbled(passages)) {
+                    val offlineBrief = withContext(Dispatchers.Default) {
+                        ExtractiveSummarizer.buildOfflineBrief(question, passages)
+                    }
                     appendMessage(
                         notebookId = notebookId,
                         message = ChatMessage.Assistant(
                             id = messageIdGen.getAndIncrement(),
                             query = question,
                             kind = ChatAnswerKind.OFFLINE_PASSAGES,
+                            answerText = offlineBrief,
                             passages = passages,
                             noticeChip = GARBLED_CHIP_MESSAGE,
+                            usedExpansions = usedExpansions,
                         ),
                     )
                     return@launch
@@ -172,13 +193,19 @@ class ChatViewModel(
 
                 val settings = geminiSettingsRepository.getSettingsSnapshot()
                 if (!settings.isGeminiActive) {
+                    val offlineBrief = withContext(Dispatchers.Default) {
+                        ExtractiveSummarizer.buildOfflineBrief(question, passages)
+                    }
                     appendMessage(
                         notebookId = notebookId,
                         message = ChatMessage.Assistant(
                             id = messageIdGen.getAndIncrement(),
                             query = question,
                             kind = ChatAnswerKind.OFFLINE_PASSAGES,
+                            answerText = offlineBrief,
                             passages = passages,
+                            noticeChip = if (offlineBrief.isBlank()) GARBLED_CHIP_MESSAGE else null,
+                            usedExpansions = usedExpansions,
                         ),
                     )
                     return@launch
@@ -206,6 +233,7 @@ class ChatViewModel(
                             answerText = cachedAnswer,
                             passages = passages,
                             fromCache = true,
+                            usedExpansions = usedExpansions,
                         ),
                     )
                     return@launch
@@ -239,19 +267,26 @@ class ChatViewModel(
                                 kind = ChatAnswerKind.GEMINI,
                                 answerText = answer,
                                 passages = passages,
+                                usedExpansions = usedExpansions,
                             ),
                         )
                     }
 
                     is GeminiResult.Failure -> {
+                        val offlineBrief = withContext(Dispatchers.Default) {
+                            ExtractiveSummarizer.buildOfflineBrief(question, passages)
+                        }
                         appendMessage(
                             notebookId = notebookId,
                             message = ChatMessage.Assistant(
                                 id = messageIdGen.getAndIncrement(),
                                 query = question,
                                 kind = ChatAnswerKind.OFFLINE_PASSAGES,
+                                answerText = offlineBrief,
                                 passages = passages,
+                                noticeChip = if (offlineBrief.isBlank()) GARBLED_CHIP_MESSAGE else null,
                                 errorNote = result.error.userMessage,
+                                usedExpansions = usedExpansions,
                             ),
                         )
                     }
@@ -284,6 +319,105 @@ class ChatViewModel(
         }
     }
 
+    fun saveAnswerAsNote(
+        notebookId: Long,
+        assistant: ChatMessage.Assistant,
+        savedMessage: String,
+        alreadySavedMessage: String,
+        onFeedback: (String) -> Unit,
+    ) {
+        if (assistant.kind == ChatAnswerKind.NO_MATCHES) return
+        val title = "Chat: " + assistant.query.take(40)
+        val rawBody = buildNoteBodyFromAnswer(assistant)
+        val cleanedBody = NoteTextExtractor.cleanText(rawBody)
+        if (cleanedBody.isBlank()) return
+
+        val normalizedSignature = "$notebookId|$title|${normalizeForComparison(cleanedBody)}"
+
+        viewModelScope.launch {
+            val alreadyInMemory = synchronized(saveNoteLock) {
+                normalizedSignature in sessionSavedNoteKeys
+            }
+            if (alreadyInMemory) {
+                onFeedback(alreadySavedMessage)
+                return@launch
+            }
+
+            val alreadyInDb = withContext(Dispatchers.IO) {
+                val existingNotes = sourceDao.getByNotebookOnce(notebookId)
+                    .filter { it.type == SourceType.NOTE && it.title == title }
+                val targetComparable = normalizeForComparison(cleanedBody)
+                existingNotes.any { note ->
+                    val chunks = chunkDao.getBySourceOnce(note.id)
+                    if (chunks.isEmpty()) {
+                        false
+                    } else {
+                        normalizeForComparison(Chunker.mergeChunksToText(chunks)) == targetComparable
+                    }
+                }
+            }
+
+            if (alreadyInDb) {
+                synchronized(saveNoteLock) {
+                    sessionSavedNoteKeys.add(normalizedSignature)
+                }
+                onFeedback(alreadySavedMessage)
+                return@launch
+            }
+
+            val reserved = synchronized(saveNoteLock) {
+                sessionSavedNoteKeys.add(normalizedSignature)
+            }
+            if (!reserved) {
+                onFeedback(alreadySavedMessage)
+                return@launch
+            }
+
+            try {
+                sourceRepository.addNoteSource(
+                    notebookId = notebookId,
+                    rawTitle = title,
+                    rawBody = cleanedBody,
+                )
+                onFeedback(savedMessage)
+            } catch (t: Throwable) {
+                synchronized(saveNoteLock) {
+                    sessionSavedNoteKeys.remove(normalizedSignature)
+                }
+                throw t
+            }
+        }
+    }
+
+    private fun buildNoteBodyFromAnswer(assistant: ChatMessage.Assistant): String {
+        val sb = StringBuilder()
+        sb.append("Question: ").append(assistant.query.trim()).append("\n\n")
+        val mainText = assistant.answerText.trim()
+        if (mainText.isNotEmpty()) {
+            sb.append(mainText)
+        } else if (assistant.passages.isNotEmpty()) {
+            assistant.passages.forEachIndexed { idx, p ->
+                if (idx > 0) sb.append("\n\n")
+                sb.append('[').append(p.number).append("] ").append(p.displayText)
+            }
+        }
+        if (assistant.passages.isNotEmpty()) {
+            sb.append("\n\nSources:\n")
+            assistant.passages.forEach { p ->
+                sb.append('[').append(p.number).append("] ").append(p.sourceTitle)
+                if (p.pageNumber != null) {
+                    sb.append(" (Page ").append(p.pageNumber).append(')')
+                }
+                sb.append('\n')
+            }
+        }
+        return sb.toString().trim()
+    }
+
+    private fun normalizeForComparison(text: String): String {
+        return text.replace(Regex("\\s+"), " ").trim()
+    }
+
     private fun appendMessage(notebookId: Long, message: ChatMessage) {
         messagesByNotebook.update { current ->
             val existing = current[notebookId].orEmpty()
@@ -295,11 +429,19 @@ class ChatViewModel(
         results: List<SearchResult>,
         query: String,
     ): List<ChatPassage> {
-        val parsed = SearchEngine.parseQuery(query)
+        val baseParsed = SearchEngine.parseQuery(query)
+        val hasExpansions = results.firstOrNull()?.usedExpansions?.isNotEmpty() == true
+        val highlightParsed = if (hasExpansions) {
+            val expansionPhrases = LegalQueryExpander.expand(query).searchPhrases
+            SearchEngine.buildExpansionHighlightParsed(baseParsed, expansionPhrases)
+        } else {
+            baseParsed
+        }
+
         return results.mapIndexed { index, result ->
             val (displayText, ranges) = SearchEngine.buildHighlightedSnippet(
                 chunkText = result.chunkText,
-                parsed = parsed,
+                parsed = highlightParsed,
                 maxLength = PASSAGE_CARD_MAX_CHARS,
             )
             ChatPassage(
@@ -422,7 +564,7 @@ class ChatViewModel(
         private const val MAX_PASSAGE_PROMPT_CHARS = 1400
 
         private const val GARBLED_CHIP_MESSAGE =
-            "Source text looks garbled, run OCR for better answers"
+            "Source text looks garbled, run OCR for better results"
 
         private const val SYSTEM_INSTRUCTION =
             "Answer only from the numbered passages. Reply in the same language as the question (Hindi, English or Hinglish). Cite every statement with [n]. If the passages do not contain the answer, say it is not found in the sources. Do not invent law, sections or case names. Keep the answer concise."
@@ -438,6 +580,9 @@ class ChatViewModel(
                         geminiSettingsRepository = GeminiSettingsRepository.getInstance(appContext),
                         geminiService = GeminiService.getInstance(appContext),
                         usageCounter = UsageCounter.getInstance(appContext),
+                        sourceRepository = SourceRepository(appContext, db),
+                        sourceDao = db.sourceDao(),
+                        chunkDao = db.chunkDao(),
                     ) as T
                 }
             }

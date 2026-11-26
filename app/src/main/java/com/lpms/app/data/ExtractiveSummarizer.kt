@@ -1,5 +1,6 @@
 package com.lpms.app.data
 
+import com.lpms.app.ui.research.ChatPassage
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -50,6 +51,212 @@ object ExtractiveSummarizer {
         "वे", "हो", "हुए", "हुई", "हुआ", "एवं", "अथवा", "यदि", "किन्तु", "परन्तु", "किसी",
         "सभी", "साथ", "बाद", "पूर्व", "अनुसार", "रूप", "प्रकार", "कहा", "जाता", "जाती",
     )
+
+    private val LEGAL_SIGNAL_TERMS_ENGLISH = setOf(
+        "held", "ordered", "dismissed", "allowed", "quashed", "ratio", "issue",
+        "conclusion", "injunction", "bail", "limitation", "compensation",
+        "acquitted", "convicted", "directed",
+    )
+
+    private const val LEGAL_SIGNAL_PHRASE_SET_ASIDE = "set aside"
+
+    private val LEGAL_SIGNAL_TERMS_HINDI = setOf(
+        "आदेश", "निष्कर्ष", "निर्णय", "याचिका", "जमानत", "निषेधाज्ञा",
+        "खारिज", "मंजूर", "दोषमुक्त",
+    )
+
+    /**
+     * Converts Devanagari digits (०–९) to ASCII digits (0–9) for matching only.
+     * Never alters stored text.
+     */
+    fun normalizeDigits(text: String): String {
+        if (text.isEmpty()) return text
+        var hasDevanagariDigit = false
+        for (ch in text) {
+            if (ch in '\u0966'..'\u096F') {
+                hasDevanagariDigit = true
+                break
+            }
+        }
+        if (!hasDevanagariDigit) return text
+
+        val sb = StringBuilder(text.length)
+        for (ch in text) {
+            if (ch in '\u0966'..'\u096F') {
+                sb.append(('0'.code + (ch.code - '\u0966'.code)).toChar())
+            } else {
+                sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    /**
+     * Builds a concise offline bulleted brief from top retrieved passages without AI.
+     * Returns "" if all passages look garbled.
+     */
+    fun buildOfflineBrief(
+        query: String,
+        passages: List<ChatPassage>,
+        maxBullets: Int = 4,
+    ): String {
+        if (passages.isEmpty()) return ""
+
+        val cleanPassages = passages.filterNot { isPassageGarbled(it.chunkText) }
+        if (cleanPassages.isEmpty()) return ""
+
+        val normalizedQuery = normalizeDigits(query).lowercase()
+        val queryKeywords = WORD_REGEX.findAll(normalizedQuery)
+            .map { it.value }
+            .filter { token ->
+                (token.length > 1 || token.all(Char::isDigit)) && token !in STOP_WORDS
+            }
+            .toSet()
+
+        val expandedPhrases = LegalQueryExpander.expand(query)
+            .searchPhrases
+            .map { normalizeDigits(it).lowercase() }
+            .filter { it.isNotBlank() }
+
+        data class BriefCandidate(
+            val passageNumber: Int,
+            val sentence: String,
+            val words: Set<String>,
+            val queryMatchScore: Double,
+            val totalScore: Double,
+            val sentenceIndex: Int,
+        )
+
+        val candidates = mutableListOf<BriefCandidate>()
+        for (passage in cleanPassages) {
+            val sentences = splitSentences(passage.chunkText)
+            val totalInPassage = sentences.size
+            sentences.forEachIndexed { idx, rawSentence ->
+                val clipped = if (rawSentence.length > 320) {
+                    rawSentence.take(317).trimEnd() + "…"
+                } else {
+                    rawSentence
+                }
+                val normalizedSentence = normalizeDigits(clipped).lowercase()
+                val sentenceTokens = WORD_REGEX.findAll(normalizedSentence)
+                    .map { it.value }
+                    .toList()
+                val meaningfulWords = sentenceTokens
+                    .filter { (it.length > 1 || it.all(Char::isDigit)) && it !in STOP_WORDS }
+                    .toSet()
+
+                var queryMatchScore = 0.0
+                if (queryKeywords.isNotEmpty() && sentenceTokens.isNotEmpty()) {
+                    val tokenSet = sentenceTokens.toSet()
+                    var matchedDirect = 0
+                    for (kw in queryKeywords) {
+                        if (kw in tokenSet || normalizedSentence.contains(kw)) {
+                            matchedDirect++
+                        }
+                    }
+                    queryMatchScore += matchedDirect.toDouble() * 1.4
+                    if (matchedDirect == queryKeywords.size) {
+                        queryMatchScore += 0.8
+                    }
+                }
+
+                if (expandedPhrases.isNotEmpty()) {
+                    var matchedExpanded = 0
+                    for (phrase in expandedPhrases) {
+                        if (normalizedSentence.contains(phrase)) {
+                            matchedExpanded++
+                        }
+                    }
+                    queryMatchScore += min(matchedExpanded, 2) * 0.75
+                }
+
+                val legalBoost = computeLegalSignalBoost(normalizedSentence)
+                val positionBoost = if (totalInPassage >= 3 && (idx == 0 || idx == totalInPassage - 1)) {
+                    0.25
+                } else {
+                    0.0
+                }
+                val passageRankBonus = ((passages.size - passage.number + 1).coerceAtLeast(1)) * 0.08
+                val totalScore = queryMatchScore + (legalBoost * 0.9) + positionBoost + passageRankBonus
+
+                candidates.add(
+                    BriefCandidate(
+                        passageNumber = passage.number,
+                        sentence = clipped,
+                        words = if (meaningfulWords.isNotEmpty()) meaningfulWords else sentenceTokens.toSet(),
+                        queryMatchScore = queryMatchScore,
+                        totalScore = totalScore,
+                        sentenceIndex = idx,
+                    ),
+                )
+            }
+        }
+
+        val limit = maxBullets.coerceIn(1, 4)
+        val hasStrongMatch = candidates.any { it.queryMatchScore > 0.0 || computeLegalSignalBoost(normalizeDigits(it.sentence).lowercase()) > 0.0 }
+
+        if (candidates.isEmpty() || !hasStrongMatch) {
+            val leadPassage = cleanPassages.first()
+            val leadSentence = splitSentences(leadPassage.chunkText).firstOrNull()
+                ?.let { if (it.length > 320) it.take(317).trimEnd() + "…" else it }
+                ?: leadPassage.chunkText.replace(MULTI_SPACE_REGEX, " ").trim().take(260)
+                    .let { if (leadPassage.chunkText.length > 260) "$it…" else it }
+            return if (leadSentence.isBlank()) "" else "• $leadSentence [${leadPassage.number}]"
+        }
+
+        val sorted = candidates.sortedWith(
+            compareByDescending<BriefCandidate> { it.totalScore }
+                .thenBy { it.passageNumber }
+                .thenBy { it.sentenceIndex },
+        )
+
+        val selected = mutableListOf<BriefCandidate>()
+        for (candidate in sorted) {
+            if (selected.size >= limit) break
+            val isDuplicate = selected.any { existing ->
+                wordOverlapRatio(existing.words, candidate.words) > 0.70
+            }
+            if (!isDuplicate) {
+                selected.add(candidate)
+            }
+        }
+
+        if (selected.isEmpty()) {
+            val leadPassage = cleanPassages.first()
+            val lead = sorted.first()
+            return "• ${lead.sentence} [${leadPassage.number}]"
+        }
+
+        return selected.joinToString("\n") { item ->
+            "• ${item.sentence} [${item.passageNumber}]"
+        }
+    }
+
+    private fun isPassageGarbled(text: String): Boolean {
+        if (text.isBlank()) return false
+        var nonWhitespace = 0
+        var replacementCount = 0
+        for (ch in text) {
+            if (ch.isWhitespace()) continue
+            nonWhitespace++
+            if (ch == '\uFFFD') replacementCount++
+        }
+        if (nonWhitespace > 0 && (replacementCount.toFloat() / nonWhitespace.toFloat()) > 0.03f) {
+            return true
+        }
+        return TextQualityChecker.isTextGarbled(text)
+    }
+
+    private fun wordOverlapRatio(a: Set<String>, b: Set<String>): Double {
+        if (a.isEmpty() || b.isEmpty()) return 0.0
+        val minSize = min(a.size, b.size)
+        if (minSize == 0) return 0.0
+        var overlap = 0
+        for (w in a) {
+            if (w in b) overlap++
+        }
+        return overlap.toDouble() / minSize.toDouble()
+    }
 
     fun summarize(
         chunks: List<ChunkWithSource>,
@@ -263,15 +470,29 @@ object ExtractiveSummarizer {
         val wordFreq = buildWordFrequency(rawSentences.map { it.text })
         val maxFreq = wordFreq.values.maxOrNull()?.toDouble()?.coerceAtLeast(1.0) ?: 1.0
 
+        val totalBySource = rawSentences.groupingBy { it.sourceId }.eachCount()
+        val seenCountBySource = HashMap<Long, Int>()
+
         return rawSentences.map { item ->
-            item.copy(score = scoreText(item.text, wordFreq, maxFreq))
+            val sourceTotal = totalBySource[item.sourceId] ?: 1
+            val idxInSource = seenCountBySource[item.sourceId] ?: 0
+            seenCountBySource[item.sourceId] = idxInSource + 1
+
+            val nearStartOrEnd = sourceTotal >= 4 && (
+                idxInSource < max(2, (sourceTotal * 0.15).toInt()) ||
+                    idxInSource >= sourceTotal - max(2, (sourceTotal * 0.15).toInt())
+                )
+            val baseScore = scoreText(item.text, wordFreq, maxFreq)
+            val positionalMultiplier = if (nearStartOrEnd) 1.18 else 1.0
+            item.copy(score = baseScore * positionalMultiplier)
         }
     }
 
     private fun buildWordFrequency(texts: List<String>): Map<String, Int> {
         val freq = HashMap<String, Int>()
         for (text in texts) {
-            for (match in WORD_REGEX.findAll(text)) {
+            val normalized = normalizeDigits(text)
+            for (match in WORD_REGEX.findAll(normalized)) {
                 val token = match.value.lowercase()
                 if (token.length <= 1 || token in STOP_WORDS) continue
                 freq[token] = (freq[token] ?: 0) + 1
@@ -285,7 +506,8 @@ object ExtractiveSummarizer {
         wordFreq: Map<String, Int>,
         maxFreq: Double,
     ): Double {
-        val tokens = WORD_REGEX.findAll(text)
+        val normalized = normalizeDigits(text)
+        val tokens = WORD_REGEX.findAll(normalized)
             .map { it.value.lowercase() }
             .filter { it.length > 1 && it !in STOP_WORDS }
             .toList()
@@ -299,6 +521,23 @@ object ExtractiveSummarizer {
         }
         val lengthFactor = sqrt(tokens.size.toDouble().coerceAtLeast(1.0))
         val idealLengthBonus = if (tokens.size in 7..32) 1.15 else 1.0
-        return (sum / lengthFactor) * idealLengthBonus
+        val legalMultiplier = 1.0 + computeLegalSignalBoost(normalized.lowercase()) * 0.25
+        return (sum / lengthFactor) * idealLengthBonus * legalMultiplier
+    }
+
+    private fun computeLegalSignalBoost(lowerNormalizedText: String): Double {
+        if (lowerNormalizedText.isEmpty()) return 0.0
+        var matches = 0
+        if (lowerNormalizedText.contains(LEGAL_SIGNAL_PHRASE_SET_ASIDE)) {
+            matches++
+        }
+        val tokens = WORD_REGEX.findAll(lowerNormalizedText).map { it.value }.toSet()
+        for (term in LEGAL_SIGNAL_TERMS_ENGLISH) {
+            if (term in tokens) matches++
+        }
+        for (term in LEGAL_SIGNAL_TERMS_HINDI) {
+            if (term in tokens || lowerNormalizedText.contains(term)) matches++
+        }
+        return min(matches, 3).toDouble() * 0.45
     }
 }

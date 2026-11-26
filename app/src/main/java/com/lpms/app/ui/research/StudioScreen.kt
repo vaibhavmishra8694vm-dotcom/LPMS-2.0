@@ -29,14 +29,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Summarize
+import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -397,7 +400,7 @@ fun StudioScreen(
                 }
             }
 
-            // 3. 2x2 Tool Grid
+            // 3. 2-column Tool Grid (7 tools)
             item(key = "studio_tool_grid") {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -456,6 +459,54 @@ fun StudioScreen(
                             testTag = "studio_tool_section_list",
                             modifier = Modifier.weight(1f),
                         )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        StudioToolTile(
+                            icon = Icons.Rounded.Timeline,
+                            title = stringResource(R.string.studio_tool_timeline),
+                            subtitle = stringResource(R.string.studio_tool_timeline_desc),
+                            enabled = !isBusy,
+                            onClick = {
+                                studioViewModel.runTool(notebookId, StudioTool.TIMELINE, selectedScope)
+                            },
+                            testTag = "studio_tool_timeline",
+                            modifier = Modifier.weight(1f),
+                        )
+                        StudioToolTile(
+                            icon = Icons.Rounded.MenuBook,
+                            title = stringResource(R.string.studio_tool_citations),
+                            subtitle = stringResource(R.string.studio_tool_citations_desc),
+                            enabled = !isBusy,
+                            onClick = {
+                                studioViewModel.runTool(
+                                    notebookId,
+                                    StudioTool.CASE_CITATIONS,
+                                    selectedScope,
+                                )
+                            },
+                            testTag = "studio_tool_case_citations",
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        StudioToolTile(
+                            icon = Icons.Rounded.FactCheck,
+                            title = stringResource(R.string.studio_tool_key_facts),
+                            subtitle = stringResource(R.string.studio_tool_key_facts_desc),
+                            enabled = !isBusy,
+                            onClick = {
+                                studioViewModel.runTool(notebookId, StudioTool.KEY_FACTS, selectedScope)
+                            },
+                            testTag = "studio_tool_key_facts",
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }

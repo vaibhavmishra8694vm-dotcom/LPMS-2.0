@@ -96,6 +96,8 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val numberFormat = remember { NumberFormat.getIntegerInstance() }
     val copiedMsg = stringResource(R.string.chat_copied_msg)
+    val savedNoteMsg = stringResource(R.string.chat_saved_to_sources)
+    val alreadySavedMsg = stringResource(R.string.chat_note_already_saved)
     val shareTitle = stringResource(R.string.chat_share_chooser_title)
     val disclaimer = stringResource(R.string.chat_answer_disclaimer)
 
@@ -138,6 +140,9 @@ fun ChatScreen(
                 }
             }
             ChatAnswerKind.OFFLINE_PASSAGES -> {
+                if (answer.answerText.isNotBlank()) {
+                    sb.append(answer.answerText).append("\n\n")
+                }
                 answer.passages.forEachIndexed { idx, p ->
                     if (idx > 0) sb.append("\n\n")
                     sb.append("[${p.number}] ${p.sourceTitle}")
@@ -242,6 +247,18 @@ fun ChatScreen(
                                     context.startActivity(
                                         Intent.createChooser(sendIntent, shareTitle),
                                     )
+                                },
+                                onSaveAsNote = { assistant ->
+                                    chatViewModel.saveAnswerAsNote(
+                                        notebookId = notebookId,
+                                        assistant = assistant,
+                                        savedMessage = savedNoteMsg,
+                                        alreadySavedMessage = alreadySavedMsg,
+                                    ) { feedback ->
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar(feedback)
+                                        }
+                                    }
                                 },
                             )
                         }

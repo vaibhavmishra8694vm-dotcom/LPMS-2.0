@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.HorizontalDivider
@@ -68,6 +69,7 @@ fun MessageBubble(
     onOpenSourceViewer: (sourceId: Long, initialPage: Int?, initialQuery: String?) -> Unit,
     onCopyAnswer: (ChatMessage.Assistant) -> Unit,
     onShareAnswer: (ChatMessage.Assistant) -> Unit,
+    onSaveAsNote: (ChatMessage.Assistant) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     when (message) {
@@ -81,6 +83,7 @@ fun MessageBubble(
             onOpenSourceViewer = onOpenSourceViewer,
             onCopyAnswer = { onCopyAnswer(message) },
             onShareAnswer = { onShareAnswer(message) },
+            onSaveAsNote = { onSaveAsNote(message) },
             modifier = modifier,
         )
     }
@@ -129,6 +132,7 @@ private fun AssistantMessageBubble(
     onOpenSourceViewer: (sourceId: Long, initialPage: Int?, initialQuery: String?) -> Unit,
     onCopyAnswer: () -> Unit,
     onShareAnswer: () -> Unit,
+    onSaveAsNote: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val moduleColors = AppTheme.moduleColors
@@ -203,6 +207,20 @@ private fun AssistantMessageBubble(
                     )
                 }
 
+                if (message.usedExpansions.isNotEmpty()) {
+                    Text(
+                        text = stringResource(
+                            R.string.chat_also_searched,
+                            message.usedExpansions.joinToString(", "),
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .padding(bottom = 8.dp)
+                            .testTag("chat_also_searched_${message.id}"),
+                    )
+                }
+
                 when (message.kind) {
                     ChatAnswerKind.GEMINI -> {
                         CitationText(
@@ -235,6 +253,43 @@ private fun AssistantMessageBubble(
                     }
 
                     ChatAnswerKind.OFFLINE_PASSAGES -> {
+                        if (message.answerText.isNotBlank()) {
+                            Text(
+                                text = stringResource(R.string.chat_offline_brief_label),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = researchColors.content,
+                                modifier = Modifier
+                                    .padding(bottom = 4.dp)
+                                    .testTag("chat_offline_brief_label_${message.id}"),
+                            )
+
+                            CitationText(
+                                text = message.answerText,
+                                passages = message.passages,
+                                onCitationClick = { passage ->
+                                    onOpenSourceViewer(
+                                        passage.sourceId,
+                                        passage.pageNumber,
+                                        message.query,
+                                    )
+                                },
+                                modifier = Modifier.testTag("chat_offline_brief_text_${message.id}"),
+                            )
+
+                            Spacer(modifier = Modifier.height(4.dp))
+
+                            Text(
+                                text = stringResource(R.string.chat_offline_brief_note),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("chat_offline_brief_note_${message.id}"),
+                            )
+
+                            Spacer(modifier = Modifier.height(12.dp))
+                        }
+
                         Text(
                             text = stringResource(
                                 R.string.chat_offline_passages_header,
@@ -300,6 +355,21 @@ private fun AssistantMessageBubble(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
+                    if (message.kind != ChatAnswerKind.NO_MATCHES) {
+                        IconButton(
+                            onClick = onSaveAsNote,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("chat_save_note_button_${message.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NoteAdd,
+                                contentDescription = stringResource(R.string.cd_save_as_note),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = onCopyAnswer,
                         modifier = Modifier

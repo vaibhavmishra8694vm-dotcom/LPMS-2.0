@@ -19,14 +19,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Summarize
+import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -61,7 +64,10 @@ import com.example.R
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.CardCornerShape
 import com.example.ui.theme.PillShape
+import com.lpms.app.data.CitationMatch
+import com.lpms.app.data.KeyFactItem
 import com.lpms.app.data.SectionReference
+import com.lpms.app.data.TimelineEntry
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -278,31 +284,56 @@ fun StudioOutputCard(
                 }
             }
 
-            if (!output.noticeChip.isNullOrBlank()) {
+            if (!output.noticeChip.isNullOrBlank() || output.isCapped) {
                 Spacer(modifier = Modifier.height(10.dp))
-                Surface(
-                    shape = PillShape,
-                    color = researchColors.container,
-                    modifier = Modifier.testTag("studio_output_garbled_chip"),
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.WarningAmber,
-                            contentDescription = null,
-                            tint = researchColors.content,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = output.noticeChip,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Medium,
-                            ),
-                            color = researchColors.content,
-                        )
+                    if (!output.noticeChip.isNullOrBlank()) {
+                        Surface(
+                            shape = PillShape,
+                            color = researchColors.container,
+                            modifier = Modifier.testTag("studio_output_garbled_chip"),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    tint = researchColors.content,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = output.noticeChip,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = researchColors.content,
+                                )
+                            }
+                        }
+                    }
+
+                    if (output.isCapped) {
+                        Surface(
+                            shape = PillShape,
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.testTag("studio_output_capped_chip_${output.id}"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.studio_showing_first_200),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -348,13 +379,116 @@ fun StudioOutputCard(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         output.sections.forEachIndexed { idx, ref ->
-                            SectionReferenceRow(
-                                ref = ref,
-                                index = idx,
+                            ExtractedMatchRow(
+                                label = ref.label,
+                                pageNumber = ref.pageNumber,
+                                snippet = ref.snippet,
+                                testTag = "studio_section_row_$idx",
                                 onClick = {
                                     onOpenSourceViewer(ref.sourceId, ref.pageNumber, ref.label)
                                 },
                             )
+                        }
+                    }
+                }
+
+                output.tool == StudioTool.TIMELINE && output.timelineEntries.isNotEmpty() -> {
+                    val groupedByYear = remember(output.timelineEntries) {
+                        output.timelineEntries.groupBy { it.year }.entries.toList()
+                    }
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        groupedByYear.forEach { (year, entries) ->
+                            Text(
+                                text = year.toString(),
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = researchColors.content,
+                                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                            )
+                            entries.forEachIndexed { idx, entry ->
+                                ExtractedMatchRow(
+                                    label = entry.label,
+                                    pageNumber = entry.pageNumber,
+                                    snippet = entry.snippet,
+                                    testTag = "studio_timeline_row_${year}_$idx",
+                                    onClick = {
+                                        onOpenSourceViewer(entry.sourceId, entry.pageNumber, entry.label)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                output.tool == StudioTool.CASE_CITATIONS && output.citations.isNotEmpty() -> {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.studio_citations_unverified_note),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(bottom = 2.dp)
+                                .testTag("studio_citations_unverified_note_${output.id}"),
+                        )
+                        output.citations.forEachIndexed { idx, citation ->
+                            ExtractedMatchRow(
+                                label = citation.label,
+                                pageNumber = citation.pageNumber,
+                                snippet = citation.snippet,
+                                testTag = "studio_citation_row_$idx",
+                                onClick = {
+                                    onOpenSourceViewer(
+                                        citation.sourceId,
+                                        citation.pageNumber,
+                                        citation.label,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+
+                output.tool == StudioTool.KEY_FACTS && output.keyFacts.isNotEmpty() -> {
+                    val groupedFacts = remember(output.keyFacts) {
+                        output.keyFacts.groupBy { it.category }.entries.toList()
+                    }
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        groupedFacts.forEach { (category, facts) ->
+                            Text(
+                                text = stringResource(
+                                    R.string.studio_fact_group_header,
+                                    category.title,
+                                    facts.size,
+                                ),
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = researchColors.content,
+                                modifier = Modifier
+                                    .padding(top = 4.dp, bottom = 2.dp)
+                                    .testTag("studio_key_facts_group_${category.name}"),
+                            )
+                            facts.forEachIndexed { idx, fact ->
+                                ExtractedMatchRow(
+                                    label = fact.label,
+                                    pageNumber = fact.pageNumber,
+                                    snippet = fact.snippet,
+                                    testTag = "studio_key_fact_row_${category.name}_$idx",
+                                    onClick = {
+                                        onOpenSourceViewer(fact.sourceId, fact.pageNumber, fact.label)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -425,7 +559,7 @@ fun StudioOutputCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.NoteAdd,
-                            contentDescription = stringResource(R.string.studio_action_save_note),
+                            contentDescription = stringResource(R.string.cd_save_as_note),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
@@ -450,9 +584,11 @@ fun StudioOutputCard(
 }
 
 @Composable
-private fun SectionReferenceRow(
-    ref: SectionReference,
-    index: Int,
+private fun ExtractedMatchRow(
+    label: String,
+    pageNumber: Int?,
+    snippet: String,
+    testTag: String,
     onClick: () -> Unit,
 ) {
     val researchColors = AppTheme.moduleColors.research
@@ -469,7 +605,7 @@ private fun SectionReferenceRow(
             .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .testTag("studio_section_row_$index"),
+            .testTag(testTag),
     ) {
         Row(
             modifier = Modifier
@@ -484,22 +620,25 @@ private fun SectionReferenceRow(
                 ) {
                     Box(
                         modifier = Modifier
+                            .weight(1f, fill = false)
                             .clip(RoundedCornerShape(6.dp))
                             .background(researchColors.container)
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                     ) {
                         Text(
-                            text = ref.label,
+                            text = label,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.SemiBold,
                             ),
                             color = researchColors.content,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
 
-                    if (ref.pageNumber != null) {
+                    if (pageNumber != null) {
                         Text(
-                            text = stringResource(R.string.sources_page_label, ref.pageNumber),
+                            text = stringResource(R.string.sources_page_label, pageNumber),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -507,7 +646,7 @@ private fun SectionReferenceRow(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = ref.snippet,
+                    text = snippet,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -530,6 +669,9 @@ private fun toolIcon(tool: StudioTool): ImageVector = when (tool) {
     StudioTool.KEY_POINTS -> Icons.Rounded.FormatListBulleted
     StudioTool.FAQ -> Icons.Rounded.Quiz
     StudioTool.SECTION_LIST -> Icons.Rounded.Gavel
+    StudioTool.TIMELINE -> Icons.Rounded.Timeline
+    StudioTool.CASE_CITATIONS -> Icons.Rounded.MenuBook
+    StudioTool.KEY_FACTS -> Icons.Rounded.FactCheck
 }
 
 private fun formatSimpleMarkdown(raw: String) = buildAnnotatedString {

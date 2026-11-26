@@ -445,6 +445,9 @@ private fun TestSearchResultsList(
     val grouped = remember(results) {
         results.groupBy { it.sourceId to it.sourceTitle }.entries.toList()
     }
+    val usedExpansions = remember(results) {
+        results.firstOrNull()?.usedExpansions.orEmpty()
+    }
 
     LazyColumn(
         modifier = modifier
@@ -452,6 +455,22 @@ private fun TestSearchResultsList(
             .testTag("sources_search_results_list"),
         contentPadding = PaddingValues(vertical = 8.dp),
     ) {
+        if (usedExpansions.isNotEmpty()) {
+            item(key = "test_search_also_searched") {
+                Text(
+                    text = stringResource(
+                        R.string.chat_also_searched,
+                        usedExpansions.joinToString(", "),
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp)
+                        .testTag("sources_search_also_searched"),
+                )
+            }
+        }
         grouped.forEach { (sourceKey, hits) ->
             val (_, sourceTitle) = sourceKey
             item(key = "group_header_${sourceKey.first}") {

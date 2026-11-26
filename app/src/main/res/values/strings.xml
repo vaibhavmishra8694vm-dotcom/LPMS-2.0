@@ -499,12 +499,24 @@
     <string name="studio_action_export_pdf">Export PDF</string>
     <string name="studio_action_save_downloads">Save to Downloads</string>
     <string name="studio_export_notebook_pdf">Export notebook PDF</string>
-    <string name="studio_saved_note_msg">Saved to Sources as a note.</string>
+    <string name="studio_saved_note_msg">Saved to Sources</string>
     <string name="studio_saved_downloads_msg">Saved to Downloads: %1$s</string>
     <string name="studio_pdf_export_failed">Could not export PDF.</string>
     <string name="studio_output_disclaimer">AI or automatic summaries can be wrong. Verify in the original source.</string>
     <string name="cd_studio_output_menu">Output actions</string>
     <string name="cd_studio_scope">Select source scope</string>
+    <string name="studio_tool_timeline">Timeline</string>
+    <string name="studio_tool_timeline_desc">Dates in order</string>
+    <string name="studio_tool_citations">Case citations</string>
+    <string name="studio_tool_citations_desc">Precedents &amp; titles</string>
+    <string name="studio_tool_key_facts">Key facts</string>
+    <string name="studio_tool_key_facts_desc">Amounts, FIRs &amp; courts</string>
+    <string name="studio_showing_first_200">Showing first 200</string>
+    <string name="studio_citations_unverified_note">Found in your documents. Not verified against any law database.</string>
+    <string name="studio_no_timeline_found">No valid dates were found in the selected sources.</string>
+    <string name="studio_no_citations_found">No case citations or case names were found in the selected sources.</string>
+    <string name="studio_no_key_facts_found">No amounts, case numbers, or court names were found in the selected sources.</string>
+    <string name="studio_fact_group_header">%1$s (%2$d)</string>
 
     <!-- Gemini Model Picker -->
     <string name="settings_gemini_model_row_label">Model</string>
@@ -518,4 +530,11 @@
     <string name="settings_gemini_model_unavailable">This model is not available for your key. Pick another model.</string>
     <string name="settings_gemini_pricing_link">Check current prices and free limits at ai.google.dev/pricing</string>
     <string name="chat_mode_gemini_with_model">Gemini · %1$s</string>
+    <string name="chat_also_searched">Also searched: %1$s</string>
+    <string name="chat_offline_brief_label">Offline brief</string>
+    <string name="chat_offline_brief_note">Extracted sentences from your sources, not AI-written.</string>
+    <string name="chat_garbled_ocr_hint">Source text looks garbled, run OCR for better results</string>
+    <string name="cd_save_as_note">Save as Note</string>
+    <string name="chat_saved_to_sources">Saved to Sources</string>
+    <string name="chat_note_already_saved">Already saved</string>
 </resources>
