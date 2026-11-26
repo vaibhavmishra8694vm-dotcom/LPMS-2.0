@@ -66,7 +66,7 @@ import com.lpms.app.data.LpmsSettings
 import com.lpms.app.ui.cases.AddEditCaseSheet
 import kotlinx.coroutines.launch
 
-private const val QUICK_JUMP_FLIP_MS = 450
+private const val QUICK_JUMP_CURL_MS = 420
 
 private sealed interface DatePickerTarget {
     data object JumpCalendar : DatePickerTarget
@@ -113,7 +113,7 @@ fun DiaryScreen(
             }
     }
 
-    val flipState = rememberBookFlipState(
+    val curlState = rememberPageCurlState(
         initialDate = startIso,
         animationEnabled = settings.diaryPageFlipAnimation,
         hapticEnabled = settings.diaryPageFlipHaptic,
@@ -123,9 +123,9 @@ fun DiaryScreen(
     val coroutineScope = rememberCoroutineScope()
 
     // Remember active date for this Diary instance and persist last viewed date in Settings
-    LaunchedEffect(instanceId, flipState.currentDate) {
-        diaryViewModel.saveDateForInstance(instanceId, flipState.currentDate)
-        onLastViewedDateChanged(flipState.currentDate)
+    LaunchedEffect(instanceId, curlState.currentDate) {
+        diaryViewModel.saveDateForInstance(instanceId, curlState.currentDate)
+        onLastViewedDateChanged(curlState.currentDate)
     }
 
     val datesWithCases by diaryViewModel.datesWithCases.collectAsStateWithLifecycle()
@@ -141,8 +141,8 @@ fun DiaryScreen(
     val isImeOpen = WindowInsets.ime.getBottom(density) > 0
     val isEditingCell = focusedCells.isNotEmpty() || isImeOpen
 
-    // Pre-subscribe adjacent dates so drag flips reveal populated pages immediately
-    val currentDate = flipState.currentDate
+    // Pre-subscribe adjacent dates so drag curls reveal populated pages immediately
+    val currentDate = curlState.currentDate
     val prevDate = remember(currentDate) { DiaryDate.addDays(currentDate, -1) }
     val nextDate = remember(currentDate) { DiaryDate.addDays(currentDate, 1) }
 
@@ -154,8 +154,8 @@ fun DiaryScreen(
     val prevEntries by prevEntriesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val nextEntries by nextEntriesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
 
-    // Also subscribe to arbitrary calendar/Today jump destination while flipping
-    val jumpTargetDate = flipState.activeSession?.toDate
+    // Also subscribe to arbitrary calendar/Today jump destination while curling
+    val jumpTargetDate = curlState.activeSession?.toDate
     val isArbitraryJumpTarget = jumpTargetDate != null &&
         jumpTargetDate != currentDate &&
         jumpTargetDate != prevDate &&
@@ -177,23 +177,20 @@ fun DiaryScreen(
     }
 
     fun jumpToDate(targetIsoDate: String) {
-        if (targetIsoDate == flipState.currentDate && !flipState.isFlipping) return
+        if (targetIsoDate == curlState.currentDate && !curlState.isCurling) return
         flushBeforeFlip()
-        flipState.flipToDate(targetDate = targetIsoDate, durationMs = QUICK_JUMP_FLIP_MS)
+        curlState.curlToDate(targetDate = targetIsoDate, durationMs = QUICK_JUMP_CURL_MS)
     }
 
     fun flipPreviousDay() {
         flushBeforeFlip()
-        flipState.flipPrevious()
+        curlState.curlPrevious()
     }
 
     fun flipNextDay() {
         flushBeforeFlip()
-        flipState.flipNext()
+        curlState.curlNext()
     }
-
-    val headerDate = flipState.headerDate
-    val headerInfo = remember(headerDate) { DiaryDate.headerInfo(headerDate) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -293,48 +290,40 @@ fun DiaryScreen(
         },
     ) { innerPadding ->
         // Printed Indian Advocate's Diary page stays crisp white even in dark mode
-        Column(
+        PageCurlTransition(
+            state = curlState,
+            gesturesEnabled = !isEditingCell && !isDrawerOpen,
+            onBeforeDragStart = ::flushBeforeFlip,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .imePadding()
                 .background(DiaryPageBg),
-        ) {
-            // Fixed page header & mini calendar (collapses to 1 compact line while keyboard is open)
-            DiaryHeader(
-                headerInfo = headerInfo,
-                todayIso = baseTodayIso,
-                datesWithCases = datesWithCases,
-                onSelectDate = ::jumpToDate,
-                onPreviousDay = ::flipPreviousDay,
-                onNextDay = ::flipNextDay,
-                collapsed = isImeOpen,
-                showWeekNumber = settings.diaryShowWeekNumber,
-                modifier = Modifier.bookFlipDragZone(
-                    state = flipState,
-                    enabled = !isEditingCell,
-                    useVerticalTouchForTilt = false,
-                    onDragFlipStart = ::flushBeforeFlip,
-                ),
-            )
+        ) { pageDate ->
+            val pageHeaderInfo = remember(pageDate) { DiaryDate.headerInfo(pageDate) }
+            val pageEntries = when (pageDate) {
+                currentDate -> currentEntries
+                prevDate -> prevEntries
+                nextDate -> nextEntries
+                jumpTargetDate -> jumpEntries
+                else -> emptyList()
+            }
 
-            // Realistic flat front-view book page curl area (1 layer idle, strictly 2 layers while curling)
-            BookPageFlipContainer(
-                state = flipState,
-                gesturesEnabled = !isEditingCell,
-                onBeforeDragStart = ::flushBeforeFlip,
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-            ) { pageDate ->
-                val pageHeaderInfo = remember(pageDate) { DiaryDate.headerInfo(pageDate) }
-                val pageEntries = when (pageDate) {
-                    currentDate -> currentEntries
-                    prevDate -> prevEntries
-                    nextDate -> nextEntries
-                    jumpTargetDate -> jumpEntries
-                    else -> emptyList()
-                }
+                    .fillMaxSize()
+                    .background(DiaryPageBg),
+            ) {
+                DiaryHeader(
+                    headerInfo = pageHeaderInfo,
+                    todayIso = baseTodayIso,
+                    datesWithCases = datesWithCases,
+                    onSelectDate = ::jumpToDate,
+                    onPreviousDay = ::flipPreviousDay,
+                    onNextDay = ::flipNextDay,
+                    collapsed = isImeOpen,
+                    showWeekNumber = settings.diaryShowWeekNumber,
+                )
 
                 DiaryTable(
                     headerInfo = pageHeaderInfo,
@@ -390,6 +379,9 @@ fun DiaryScreen(
                             focusedCells - key
                         }
                     },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
                 )
             }
         }
