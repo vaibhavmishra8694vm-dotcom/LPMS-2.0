@@ -13,6 +13,8 @@ data class CaseListItem(
     val clientName: String?,
     val nextHearingDate: String?,
     val latestStage: String?,
+    val documentCount: Int = 0,
+    val noteCount: Int = 0,
 ) {
     val effectiveStage: String
         get() = caseEntity.currentStage.ifBlank { latestStage.orEmpty() }
@@ -28,7 +30,9 @@ interface CaseDao {
             "(SELECT MIN(h.date) FROM hearings h WHERE h.caseId = cs.id AND h.date > :todayIso)" +
             ") AS nextHearingDate, " +
             "(SELECT h2.purpose FROM hearings h2 WHERE h2.caseId = cs.id AND TRIM(h2.purpose) != '' " +
-            " ORDER BY h2.date DESC, h2.id DESC LIMIT 1) AS latestStage " +
+            " ORDER BY h2.date DESC, h2.id DESC LIMIT 1) AS latestStage, " +
+            "(SELECT COUNT(*) FROM case_documents d WHERE d.caseId = cs.id) AS documentCount, " +
+            "(SELECT COUNT(*) FROM case_notes n WHERE n.caseId = cs.id) AS noteCount " +
             "FROM cases cs " +
             "LEFT JOIN clients cl ON cl.id = cs.clientId " +
             "ORDER BY CASE WHEN cs.status = 'Active' THEN 0 ELSE 1 END, cs.createdAt DESC"
@@ -42,7 +46,9 @@ interface CaseDao {
             "(SELECT MIN(h.date) FROM hearings h WHERE h.caseId = cs.id AND h.date > :todayIso)" +
             ") AS nextHearingDate, " +
             "(SELECT h2.purpose FROM hearings h2 WHERE h2.caseId = cs.id AND TRIM(h2.purpose) != '' " +
-            " ORDER BY h2.date DESC, h2.id DESC LIMIT 1) AS latestStage " +
+            " ORDER BY h2.date DESC, h2.id DESC LIMIT 1) AS latestStage, " +
+            "(SELECT COUNT(*) FROM case_documents d WHERE d.caseId = cs.id) AS documentCount, " +
+            "(SELECT COUNT(*) FROM case_notes n WHERE n.caseId = cs.id) AS noteCount " +
             "FROM cases cs " +
             "LEFT JOIN clients cl ON cl.id = cs.clientId " +
             "WHERE cs.clientId = :clientId " +

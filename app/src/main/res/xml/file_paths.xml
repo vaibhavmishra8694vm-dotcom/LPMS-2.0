@@ -12,4 +12,7 @@
     <cache-path
         name="backups"
         path="backups/" />
+    <files-path
+        name="case_documents"
+        path="case_documents/" />
 </paths>

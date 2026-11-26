@@ -18,6 +18,8 @@ data class CaseDetailData(
     val caseEntity: CaseEntity,
     val client: ClientEntity?,
     val hearings: List<HearingEntity>,
+    val documents: List<CaseDocument> = emptyList(),
+    val notes: List<CaseNote> = emptyList(),
 ) {
     val nextHearing: HearingEntity?
         get() {
@@ -54,11 +56,14 @@ data class ClientDetailData(
 
 class LpmsRepository(
     private val database: LpmsDatabase,
+    private val appContext: Context? = null,
 ) {
     private val clientDao: ClientDao = database.clientDao()
     private val caseDao: CaseDao = database.caseDao()
     private val diaryDao: DiaryDao = database.diaryDao()
     private val profileDao: ProfileDao = database.profileDao()
+    private val caseDocumentDao: CaseDocumentDao = database.caseDocumentDao()
+    private val caseNoteDao: CaseNoteDao = database.caseNoteDao()
 
     // -------------------- MIGRATION HELPER --------------------
 
@@ -255,11 +260,15 @@ class LpmsRepository(
                 combine(
                     clientFlow,
                     diaryDao.observeHearingsForCase(caseId),
-                ) { client, hearings ->
+                    caseDocumentDao.observeForCase(caseId),
+                    caseNoteDao.observeForCase(caseId),
+                ) { client, hearings, documents, notes ->
                     CaseDetailData(
                         caseEntity = caseEntity,
                         client = client,
                         hearings = hearings,
+                        documents = documents,
+                        notes = notes,
                     )
                 }
             }
@@ -270,10 +279,14 @@ class LpmsRepository(
         val caseEntity = caseDao.getCaseById(caseId) ?: return null
         val client = caseEntity.clientId?.let { clientDao.getClientById(it) }
         val hearings = diaryDao.getHearingsForCaseOnce(caseId)
+        val documents = caseDocumentDao.getForCaseOnce(caseId)
+        val notes = caseNoteDao.getForCaseOnce(caseId)
         return CaseDetailData(
             caseEntity = caseEntity,
             client = client,
             hearings = hearings,
+            documents = documents,
+            notes = notes,
         )
     }
 
@@ -460,6 +473,116 @@ class LpmsRepository(
         database.withTransaction {
             diaryDao.deleteUpcomingHearings(caseId, DiaryDate.today())
             caseDao.deleteCaseById(caseId)
+        }
+        DocumentFileStore.deleteCaseDirectory(appContext, caseId)
+    }
+
+    // -------------------- CASE DOCUMENTS & NOTES --------------------
+
+    fun observeCaseDocuments(caseId: Long): Flow<List<CaseDocument>> =
+        caseDocumentDao.observeForCase(caseId)
+
+    suspend fun insertCaseDocument(document: CaseDocument): Long {
+        return database.withTransaction {
+            val id = caseDocumentDao.insert(document)
+            caseDao.touchCaseUpdatedAt(document.caseId)
+            id
+        }
+    }
+
+    suspend fun renameCaseDocument(documentId: Long, caseId: Long, newTitle: String) {
+        val cleaned = newTitle.trim()
+        if (cleaned.isEmpty()) return
+        database.withTransaction {
+            caseDocumentDao.rename(documentId, cleaned)
+            caseDao.touchCaseUpdatedAt(caseId)
+        }
+    }
+
+    suspend fun updateCaseDocumentType(documentId: Long, caseId: Long, docType: String) {
+        database.withTransaction {
+            caseDocumentDao.updateDocType(documentId, docType)
+            caseDao.touchCaseUpdatedAt(caseId)
+        }
+    }
+
+    suspend fun updateCaseDocumentNote(documentId: Long, caseId: Long, note: String?) {
+        val cleaned = note?.trim()?.takeIf { it.isNotEmpty() }
+        database.withTransaction {
+            caseDocumentDao.updateNote(documentId, cleaned)
+            caseDao.touchCaseUpdatedAt(caseId)
+        }
+    }
+
+    suspend fun deleteCaseDocument(document: CaseDocument) {
+        database.withTransaction {
+            caseDocumentDao.deleteById(document.id)
+            caseDao.touchCaseUpdatedAt(document.caseId)
+        }
+        DocumentFileStore.deleteFileSafe(document.filePath)
+    }
+
+    fun observeCaseNotes(caseId: Long): Flow<List<CaseNote>> =
+        caseNoteDao.observeForCase(caseId)
+
+    suspend fun saveCaseNote(
+        noteId: Long = 0L,
+        caseId: Long,
+        text: String,
+        pinned: Boolean,
+    ): Long {
+        val now = System.currentTimeMillis()
+        return database.withTransaction {
+            val savedId = if (noteId == 0L) {
+                caseNoteDao.insert(
+                    CaseNote(
+                        caseId = caseId,
+                        text = text,
+                        pinned = pinned,
+                        createdAt = now,
+                        updatedAt = now,
+                    )
+                )
+            } else {
+                val existing = caseNoteDao.getById(noteId)
+                if (existing != null) {
+                    caseNoteDao.update(
+                        existing.copy(
+                            text = text,
+                            pinned = pinned,
+                            updatedAt = now,
+                        )
+                    )
+                    existing.id
+                } else {
+                    caseNoteDao.insert(
+                        CaseNote(
+                            caseId = caseId,
+                            text = text,
+                            pinned = pinned,
+                            createdAt = now,
+                            updatedAt = now,
+                        )
+                    )
+                }
+            }
+            caseDao.touchCaseUpdatedAt(caseId, now)
+            savedId
+        }
+    }
+
+    suspend fun toggleCaseNotePinned(noteId: Long, caseId: Long, pinned: Boolean) {
+        val now = System.currentTimeMillis()
+        database.withTransaction {
+            caseNoteDao.setPinned(noteId, pinned, now)
+            caseDao.touchCaseUpdatedAt(caseId, now)
+        }
+    }
+
+    suspend fun deleteCaseNote(noteId: Long, caseId: Long) {
+        database.withTransaction {
+            caseNoteDao.deleteById(noteId)
+            caseDao.touchCaseUpdatedAt(caseId)
         }
     }
 
@@ -933,8 +1056,12 @@ class LpmsRepository(
         private var instance: LpmsRepository? = null
 
         fun getInstance(context: Context): LpmsRepository {
+            val appCtx = context.applicationContext
             return instance ?: synchronized(this) {
-                instance ?: LpmsRepository(LpmsDatabase.getInstance(context)).also {
+                instance ?: LpmsRepository(
+                    database = LpmsDatabase.getInstance(appCtx),
+                    appContext = appCtx,
+                ).also {
                     instance = it
                 }
             }

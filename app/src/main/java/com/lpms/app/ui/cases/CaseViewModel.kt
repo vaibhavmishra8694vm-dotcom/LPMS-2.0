@@ -1,22 +1,35 @@
 package com.lpms.app.ui.cases
 
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.R
 import com.lpms.app.data.CaseDetailData
+import com.lpms.app.data.CaseDocument
+import com.lpms.app.data.CaseDocumentType
 import com.lpms.app.data.CaseListItem
+import com.lpms.app.data.CaseNote
 import com.lpms.app.data.ClientEntity
+import com.lpms.app.data.DocumentFileStore
 import com.lpms.app.data.LpmsRepository
+import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 const val FILTER_ALL = "All"
 
@@ -90,6 +103,12 @@ class CaseViewModel(
 
     private val _showDisposedInSearch = MutableStateFlow(true)
     val showDisposedInSearch: StateFlow<Boolean> = _showDisposedInSearch.asStateFlow()
+
+    private val _isDocumentBusy = MutableStateFlow(false)
+    val isDocumentBusy: StateFlow<Boolean> = _isDocumentBusy.asStateFlow()
+
+    private val _documentEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val documentEvents: SharedFlow<String> = _documentEvents.asSharedFlow()
 
     val allCaseItems: StateFlow<List<CaseListItem>> = allCaseItemsFlow
         .stateIn(
@@ -313,6 +332,231 @@ class CaseViewModel(
                 proceedings = proceedings,
                 nextDate = nextDate,
             )
+        }
+    }
+
+    // -------------------- CASE DOCUMENTS & NOTES --------------------
+
+    fun addDocumentFromUri(
+        context: Context,
+        caseId: Long,
+        uri: Uri,
+        customTitle: String? = null,
+        docType: String = CaseDocumentType.OTHER,
+    ) {
+        addDocumentsFromUris(
+            context = context,
+            caseId = caseId,
+            uris = listOf(uri),
+            baseTitle = customTitle,
+            docType = docType,
+        )
+    }
+
+    fun addDocumentsFromUris(
+        context: Context,
+        caseId: Long,
+        uris: List<Uri>,
+        baseTitle: String? = null,
+        docType: String = CaseDocumentType.OTHER,
+    ) {
+        if (uris.isEmpty()) return
+        val appCtx = context.applicationContext
+        viewModelScope.launch {
+            _isDocumentBusy.value = true
+            var addedCount = 0
+            var tooLargeCount = 0
+            var failedCount = 0
+            withContext(Dispatchers.IO) {
+                uris.forEachIndexed { index, uri ->
+                    try {
+                        val stored = DocumentFileStore.copyUriToCaseDir(appCtx, caseId, uri)
+                        val title = when {
+                            !baseTitle.isNullOrBlank() && uris.size == 1 -> baseTitle.trim()
+                            !baseTitle.isNullOrBlank() -> "${baseTitle.trim()} (${index + 1})"
+                            else -> stored.displayName
+                        }
+                        repository.insertCaseDocument(
+                            CaseDocument(
+                                caseId = caseId,
+                                title = title,
+                                docType = docType,
+                                filePath = stored.filePath,
+                                mimeType = stored.mimeType,
+                                sizeBytes = stored.sizeBytes,
+                                pageCount = stored.pageCount,
+                            )
+                        )
+                        addedCount++
+                    } catch (_: DocumentFileStore.FileTooLargeException) {
+                        tooLargeCount++
+                    } catch (_: Throwable) {
+                        failedCount++
+                    }
+                }
+            }
+            _isDocumentBusy.value = false
+            when {
+                tooLargeCount > 0 -> _documentEvents.tryEmit(appCtx.getString(R.string.case_doc_too_large_error))
+                failedCount > 0 && addedCount == 0 -> _documentEvents.tryEmit(appCtx.getString(R.string.case_doc_import_failed))
+                addedCount == 1 -> _documentEvents.tryEmit(appCtx.getString(R.string.case_doc_added_single))
+                addedCount > 1 -> _documentEvents.tryEmit(appCtx.getString(R.string.case_doc_added_multiple, addedCount))
+            }
+        }
+    }
+
+    fun addCameraPhotoDocument(
+        context: Context,
+        caseId: Long,
+        photoFile: File,
+        title: String,
+        docType: String,
+    ) {
+        val appCtx = context.applicationContext
+        viewModelScope.launch {
+            _isDocumentBusy.value = true
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val stored = DocumentFileStore.copyFileToCaseDir(
+                        context = appCtx,
+                        caseId = caseId,
+                        sourceFile = photoFile,
+                        suggestedTitle = title,
+                        mimeType = "image/jpeg",
+                        deleteSource = true,
+                    )
+                    repository.insertCaseDocument(
+                        CaseDocument(
+                            caseId = caseId,
+                            title = title.trim().ifBlank { stored.displayName },
+                            docType = docType,
+                            filePath = stored.filePath,
+                            mimeType = stored.mimeType,
+                            sizeBytes = stored.sizeBytes,
+                            pageCount = null,
+                        )
+                    )
+                }
+            }
+            _isDocumentBusy.value = false
+            result.onSuccess {
+                _documentEvents.tryEmit(appCtx.getString(R.string.case_doc_added_single))
+            }.onFailure { err ->
+                photoFile.delete()
+                val msg = if (err is DocumentFileStore.FileTooLargeException) {
+                    appCtx.getString(R.string.case_doc_too_large_error)
+                } else {
+                    appCtx.getString(R.string.case_doc_import_failed)
+                }
+                _documentEvents.tryEmit(msg)
+            }
+        }
+    }
+
+    fun createScannedPdfDocument(
+        context: Context,
+        caseId: Long,
+        imageFiles: List<File>,
+        title: String,
+        docType: String,
+        onFinished: (Boolean) -> Unit,
+    ) {
+        val appCtx = context.applicationContext
+        viewModelScope.launch {
+            _isDocumentBusy.value = true
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val resolvedTitle = title.trim().ifBlank { "Scanned Document" }
+                    val stored = DocumentFileStore.combineImagesToPdf(
+                        context = appCtx,
+                        caseId = caseId,
+                        imageFiles = imageFiles,
+                        title = resolvedTitle,
+                    )
+                    repository.insertCaseDocument(
+                        CaseDocument(
+                            caseId = caseId,
+                            title = resolvedTitle,
+                            docType = docType,
+                            filePath = stored.filePath,
+                            mimeType = stored.mimeType,
+                            sizeBytes = stored.sizeBytes,
+                            pageCount = stored.pageCount,
+                        )
+                    )
+                    imageFiles.forEach { it.delete() }
+                }
+            }
+            _isDocumentBusy.value = false
+            result.onSuccess {
+                _documentEvents.tryEmit(appCtx.getString(R.string.case_doc_scan_pdf_saved))
+                onFinished(true)
+            }.onFailure { err ->
+                val msg = if (err is DocumentFileStore.FileTooLargeException) {
+                    appCtx.getString(R.string.case_doc_too_large_error)
+                } else {
+                    appCtx.getString(R.string.case_doc_scan_pdf_failed)
+                }
+                _documentEvents.tryEmit(msg)
+                onFinished(false)
+            }
+        }
+    }
+
+    fun renameDocument(document: CaseDocument, newTitle: String) {
+        viewModelScope.launch {
+            repository.renameCaseDocument(document.id, document.caseId, newTitle)
+        }
+    }
+
+    fun updateDocumentType(document: CaseDocument, docType: String) {
+        viewModelScope.launch {
+            repository.updateCaseDocumentType(document.id, document.caseId, docType)
+        }
+    }
+
+    fun updateDocumentNote(document: CaseDocument, note: String?) {
+        viewModelScope.launch {
+            repository.updateCaseDocumentNote(document.id, document.caseId, note)
+        }
+    }
+
+    fun deleteDocument(document: CaseDocument) {
+        viewModelScope.launch {
+            repository.deleteCaseDocument(document)
+        }
+    }
+
+    suspend fun saveCaseNoteAwait(
+        noteId: Long,
+        caseId: Long,
+        text: String,
+        pinned: Boolean,
+    ): Long {
+        val deferred = CompletableDeferred<Long>()
+        viewModelScope.launch {
+            val savedId = runCatching {
+                repository.saveCaseNote(
+                    noteId = noteId,
+                    caseId = caseId,
+                    text = text,
+                    pinned = pinned,
+                )
+            }.getOrDefault(noteId)
+            deferred.complete(savedId)
+        }
+        return deferred.await()
+    }
+
+    fun toggleCaseNotePinned(note: CaseNote) {
+        viewModelScope.launch {
+            repository.toggleCaseNotePinned(note.id, note.caseId, !note.pinned)
+        }
+    }
+
+    fun deleteCaseNote(note: CaseNote) {
+        viewModelScope.launch {
+            repository.deleteCaseNote(note.id, note.caseId)
         }
     }
 

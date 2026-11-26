@@ -466,7 +466,7 @@ fun SettingsScreen(
                             iconTint = moduleColors.caseList.content,
                             iconBg = moduleColors.caseList.container,
                             title = stringResource(R.string.settings_export_backup_label),
-                            subtitle = stringResource(R.string.settings_export_backup_desc),
+                            subtitle = "${stringResource(R.string.settings_export_backup_desc)} ${stringResource(R.string.settings_backup_no_doc_files_note)}",
                             onClick = {
                                 settingsViewModel.exportBackup(context) { result ->
                                     if (result.isFailure) {

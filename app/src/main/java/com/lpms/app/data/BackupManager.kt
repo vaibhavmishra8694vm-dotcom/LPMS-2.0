@@ -29,6 +29,8 @@ object BackupManager {
         val hearings = db.diaryDao().getAllHearingsOnce()
         val profile = db.profileDao().getProfile()
         val notebooks = db.notebookDao().getAllOnce()
+        val caseDocuments = db.caseDocumentDao().getAllOnce()
+        val caseNotes = db.caseNoteDao().getAllOnce()
 
         val root = JSONObject().apply {
             put("app", "LPMS")
@@ -130,6 +132,40 @@ object BackupManager {
                     )
                 }
             })
+
+            put("caseDocuments", JSONArray().apply {
+                caseDocuments.forEach { d ->
+                    put(
+                        JSONObject().apply {
+                            put("id", d.id)
+                            put("caseId", d.caseId)
+                            put("title", d.title)
+                            put("docType", d.docType)
+                            put("filePath", d.filePath)
+                            put("mimeType", d.mimeType)
+                            put("sizeBytes", d.sizeBytes)
+                            put("pageCount", d.pageCount ?: JSONObject.NULL)
+                            put("addedAt", d.addedAt)
+                            put("note", d.note ?: JSONObject.NULL)
+                        }
+                    )
+                }
+            })
+
+            put("caseNotes", JSONArray().apply {
+                caseNotes.forEach { cn ->
+                    put(
+                        JSONObject().apply {
+                            put("id", cn.id)
+                            put("caseId", cn.caseId)
+                            put("text", cn.text)
+                            put("pinned", cn.pinned)
+                            put("createdAt", cn.createdAt)
+                            put("updatedAt", cn.updatedAt)
+                        }
+                    )
+                }
+            })
         }
 
         val backupDir = File(context.cacheDir, "backups").apply { mkdirs() }
@@ -167,9 +203,13 @@ object BackupManager {
         val casesArr = root.optJSONArray("cases") ?: JSONArray()
         val hearingsArr = root.optJSONArray("hearings") ?: JSONArray()
         val notebooksArr = root.optJSONArray("notebooks") ?: JSONArray()
+        val caseDocumentsArr = root.optJSONArray("caseDocuments") ?: JSONArray()
+        val caseNotesArr = root.optJSONArray("caseNotes") ?: JSONArray()
         val profileObj = root.optJSONObject("profile")
 
         db.withTransaction {
+            db.caseDocumentDao().deleteAll()
+            db.caseNoteDao().deleteAll()
             db.diaryDao().deleteAllHearings()
             db.caseDao().deleteAllCases()
             db.clientDao().deleteAllClients()
@@ -275,6 +315,38 @@ object BackupManager {
                     )
                 )
             }
+
+            for (i in 0 until caseDocumentsArr.length()) {
+                val obj = caseDocumentsArr.getJSONObject(i)
+                db.caseDocumentDao().insert(
+                    CaseDocument(
+                        id = obj.optLong("id", 0L),
+                        caseId = obj.optLong("caseId"),
+                        title = obj.optString("title"),
+                        docType = obj.optString("docType", CaseDocumentType.OTHER),
+                        filePath = obj.optString("filePath"),
+                        mimeType = obj.optString("mimeType", "application/octet-stream"),
+                        sizeBytes = obj.optLong("sizeBytes", 0L),
+                        pageCount = if (obj.isNull("pageCount")) null else obj.optInt("pageCount"),
+                        addedAt = obj.optLong("addedAt", System.currentTimeMillis()),
+                        note = if (obj.isNull("note")) null else obj.optString("note"),
+                    )
+                )
+            }
+
+            for (i in 0 until caseNotesArr.length()) {
+                val obj = caseNotesArr.getJSONObject(i)
+                db.caseNoteDao().insert(
+                    CaseNote(
+                        id = obj.optLong("id", 0L),
+                        caseId = obj.optLong("caseId"),
+                        text = obj.optString("text"),
+                        pinned = obj.optBoolean("pinned", false),
+                        createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
+                        updatedAt = obj.optLong("updatedAt", System.currentTimeMillis()),
+                    )
+                )
+            }
         }
 
         BackupSummary(
@@ -290,6 +362,8 @@ object BackupManager {
         db.withTransaction {
             db.chunkDao().deleteAll()
             db.sourceDao().deleteAll()
+            db.caseDocumentDao().deleteAll()
+            db.caseNoteDao().deleteAll()
             db.diaryDao().deleteAllHearings()
             db.caseDao().deleteAllCases()
             db.clientDao().deleteAllClients()
@@ -299,6 +373,7 @@ object BackupManager {
         context.filesDir.listFiles { file ->
             file.name.startsWith("advocate_photo_")
         }?.forEach { it.delete() }
+        DocumentFileStore.deleteAllCaseDirectories(context)
         LocalSourceFileStorage.deleteAllManagedFiles(context)
     }
 }

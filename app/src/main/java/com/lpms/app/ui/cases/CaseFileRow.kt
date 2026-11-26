@@ -180,6 +180,16 @@ fun CaseFileRow(
                         textColor = if (isDisposed) disposedStatus.content else activeStatus.content,
                         fontWeight = FontWeight.SemiBold,
                     )
+
+                    if (item.documentCount > 0 || item.noteCount > 0) {
+                        val docsLabel = if (item.documentCount == 1) "1 doc" else "${item.documentCount} docs"
+                        val notesLabel = if (item.noteCount == 1) "1 note" else "${item.noteCount} notes"
+                        SmallCaseTag(
+                            text = stringResource(R.string.case_files_docs_notes_counts, docsLabel, notesLabel),
+                            backgroundColor = MaterialTheme.colorScheme.surfaceVariant,
+                            textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 

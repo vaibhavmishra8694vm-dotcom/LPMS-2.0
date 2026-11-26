@@ -1,11 +1,13 @@
 package com.lpms.app.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import java.io.File
 
 @Database(
     entities = [
@@ -17,8 +19,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         Source::class,
         Chunk::class,
         ChunkFts::class,
+        CaseDocument::class,
+        CaseNote::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 abstract class LpmsDatabase : RoomDatabase() {
@@ -29,6 +33,8 @@ abstract class LpmsDatabase : RoomDatabase() {
     abstract fun notebookDao(): NotebookDao
     abstract fun sourceDao(): SourceDao
     abstract fun chunkDao(): ChunkDao
+    abstract fun caseDocumentDao(): CaseDocumentDao
+    abstract fun caseNoteDao(): CaseNoteDao
 
     companion object {
         val MIGRATION_2_3 = object : Migration(2, 3) {
@@ -301,28 +307,103 @@ abstract class LpmsDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `case_documents` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `caseId` INTEGER NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `docType` TEXT NOT NULL,
+                        `filePath` TEXT NOT NULL,
+                        `mimeType` TEXT NOT NULL,
+                        `sizeBytes` INTEGER NOT NULL,
+                        `pageCount` INTEGER,
+                        `addedAt` INTEGER NOT NULL,
+                        `note` TEXT,
+                        FOREIGN KEY(`caseId`) REFERENCES `cases`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_case_documents_caseId` ON `case_documents` (`caseId`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `case_notes` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `caseId` INTEGER NOT NULL,
+                        `text` TEXT NOT NULL,
+                        `pinned` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`caseId`) REFERENCES `cases`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_case_notes_caseId` ON `case_notes` (`caseId`)")
+            }
+        }
+
+        private const val DB_NAME = "lpms_case_diary.db"
+        private const val V9_BACKUP_FILE_NAME = "lpms_backup_v9.db"
+
+        private fun copyV9BackupOnceIfUpgrading(appContext: Context) {
+            runCatching {
+                val dbFile = appContext.getDatabasePath(DB_NAME)
+                val backupFile = File(appContext.filesDir, V9_BACKUP_FILE_NAME)
+                if (!dbFile.exists() || dbFile.length() <= 0L || backupFile.exists()) {
+                    return
+                }
+                val existingVersion = runCatching {
+                    SQLiteDatabase.openDatabase(
+                        dbFile.absolutePath,
+                        null,
+                        SQLiteDatabase.OPEN_READONLY,
+                    ).use { it.version }
+                }.getOrDefault(0)
+                if (existingVersion in 1..9) {
+                    val tempFile = File(appContext.filesDir, "$V9_BACKUP_FILE_NAME.tmp")
+                    dbFile.inputStream().use { input ->
+                        tempFile.outputStream().use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                    if (!tempFile.renameTo(backupFile)) {
+                        tempFile.copyTo(backupFile, overwrite = false)
+                        tempFile.delete()
+                    }
+                }
+            }
+        }
+
         @Volatile
         private var instance: LpmsDatabase? = null
 
         fun getInstance(context: Context): LpmsDatabase {
             return instance ?: synchronized(this) {
-                instance ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    LpmsDatabase::class.java,
-                    "lpms_case_diary.db",
-                )
-                    .addMigrations(
-                        MIGRATION_2_3,
-                        MIGRATION_3_4,
-                        MIGRATION_4_5,
-                        MIGRATION_5_6,
-                        MIGRATION_6_7,
-                        MIGRATION_7_8,
-                        MIGRATION_8_9,
+                instance ?: run {
+                    val appContext = context.applicationContext
+                    copyV9BackupOnceIfUpgrading(appContext)
+                    Room.databaseBuilder(
+                        appContext,
+                        LpmsDatabase::class.java,
+                        DB_NAME,
                     )
-                    .fallbackToDestructiveMigration(dropAllTables = true)
-                    .build()
-                    .also { instance = it }
+                        .addMigrations(
+                            MIGRATION_2_3,
+                            MIGRATION_3_4,
+                            MIGRATION_4_5,
+                            MIGRATION_5_6,
+                            MIGRATION_6_7,
+                            MIGRATION_7_8,
+                            MIGRATION_8_9,
+                            MIGRATION_9_10,
+                        )
+                        .fallbackToDestructiveMigration(dropAllTables = true)
+                        .build()
+                        .also { instance = it }
+                }
             }
         }
     }

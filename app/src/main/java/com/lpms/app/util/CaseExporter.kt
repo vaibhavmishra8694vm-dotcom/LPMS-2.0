@@ -70,6 +70,21 @@ object CaseExporter {
                 sb.appendLine("• $dateLabel: $purposeLabel$nextLabel")
             }
         }
+        if (detail.documents.isNotEmpty()) {
+            sb.appendLine()
+            sb.appendLine("Documents (${detail.documents.size}):")
+            detail.documents.forEach { doc ->
+                sb.appendLine("• ${doc.title} (${doc.docType})")
+            }
+        }
+        val pinnedNotes = detail.notes.filter { it.pinned && it.text.isNotBlank() }
+        if (pinnedNotes.isNotEmpty()) {
+            sb.appendLine()
+            sb.appendLine("Pinned Notes:")
+            pinnedNotes.forEach { note ->
+                sb.appendLine("• ${note.text.trim()}")
+            }
+        }
         return sb.toString().trim()
     }
 
@@ -195,7 +210,7 @@ object CaseExporter {
             targetCanvas.drawText(pageText, PAGE_WIDTH - MARGIN_H - pageTextW, PAGE_HEIGHT - 16f, footerPaint)
         }
 
-        fun startNextPage(): Float {
+        fun startNextPage(continuationTitle: String = "Hearing History (cont.)"): Float {
             drawFooter(canvas, pageNumber)
             pdfDocument.finishPage(currentPage)
             pageNumber++
@@ -206,7 +221,7 @@ object CaseExporter {
             // Compact continuation header
             canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 44f, headerBgPaint)
             canvas.drawText(
-                "${c.caseNumber.ifBlank { "Case File" }} — Hearing History (cont.)",
+                "${c.caseNumber.ifBlank { "Case File" }} — $continuationTitle",
                 MARGIN_H,
                 27f,
                 subtitlePaint.apply { color = Color.WHITE; textSize = 11f },
@@ -337,6 +352,7 @@ object CaseExporter {
             canvas.drawRoundRect(emptyRect, 8f, 8f, cardFillPaint)
             canvas.drawRoundRect(emptyRect, 8f, 8f, borderPaint)
             canvas.drawText("No hearings recorded yet.", MARGIN_H + 12f, y + 22f, valuePaint)
+            y = emptyRect.bottom + 20f
         } else {
             y = drawHearingTableHeader(y)
             detail.hearings.forEach { hearing: HearingEntity ->
@@ -350,7 +366,7 @@ object CaseExporter {
                 val rowH = maxOf(24f, maxLines * 13f + 10f)
 
                 if (y + rowH > PAGE_HEIGHT - MARGIN_BOTTOM) {
-                    y = startNextPage()
+                    y = startNextPage("Hearing History (cont.)")
                     y = drawHearingTableHeader(y)
                 }
 
@@ -369,6 +385,58 @@ object CaseExporter {
                     }
                 }
                 y += rowH
+            }
+            y += 20f
+        }
+
+        // Section 3: Documents
+        if (detail.documents.isNotEmpty()) {
+            if (y > PAGE_HEIGHT - MARGIN_BOTTOM - 70f) {
+                y = startNextPage("Documents")
+            }
+            canvas.drawText("DOCUMENTS (${detail.documents.size})", MARGIN_H, y, sectionPaint)
+            y += 10f
+
+            detail.documents.forEach { doc ->
+                val lineText = "• ${doc.title} (${doc.docType})"
+                val wrapped = wrapText(lineText, valuePaint, CONTENT_WIDTH - 24f)
+                val itemH = wrapped.size * 15f + 10f
+                if (y + itemH > PAGE_HEIGHT - MARGIN_BOTTOM) {
+                    y = startNextPage("Documents (cont.)")
+                }
+                val itemRect = RectF(MARGIN_H, y, PAGE_WIDTH - MARGIN_H, y + itemH)
+                canvas.drawRoundRect(itemRect, 8f, 8f, cardFillPaint)
+                canvas.drawRoundRect(itemRect, 8f, 8f, borderPaint)
+                wrapped.forEachIndexed { idx, line ->
+                    canvas.drawText(line, MARGIN_H + 12f, y + 16f + idx * 15f, valuePaint)
+                }
+                y += itemH + 6f
+            }
+            y += 14f
+        }
+
+        // Section 4: Pinned Notes
+        val pinnedNotes = detail.notes.filter { it.pinned && it.text.isNotBlank() }
+        if (pinnedNotes.isNotEmpty()) {
+            if (y > PAGE_HEIGHT - MARGIN_BOTTOM - 70f) {
+                y = startNextPage("Pinned Notes")
+            }
+            canvas.drawText("PINNED NOTES (${pinnedNotes.size})", MARGIN_H, y, sectionPaint)
+            y += 10f
+
+            pinnedNotes.forEach { note ->
+                val wrapped = wrapText("• ${note.text.trim()}", valuePaint, CONTENT_WIDTH - 24f)
+                val itemH = wrapped.size * 15f + 12f
+                if (y + itemH > PAGE_HEIGHT - MARGIN_BOTTOM) {
+                    y = startNextPage("Pinned Notes (cont.)")
+                }
+                val itemRect = RectF(MARGIN_H, y, PAGE_WIDTH - MARGIN_H, y + itemH)
+                canvas.drawRoundRect(itemRect, 8f, 8f, cardFillPaint)
+                canvas.drawRoundRect(itemRect, 8f, 8f, borderPaint)
+                wrapped.forEachIndexed { idx, line ->
+                    canvas.drawText(line, MARGIN_H + 12f, y + 16f + idx * 15f, valuePaint)
+                }
+                y += itemH + 6f
             }
         }
 

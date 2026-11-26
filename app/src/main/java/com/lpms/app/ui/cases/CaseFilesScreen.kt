@@ -385,8 +385,16 @@ fun CaseFilesScreen(
                 )
             },
             text = {
+                val baseMsg = stringResource(R.string.case_delete_all_hearings_message)
+                val docCount = itemToDelete.documentCount
+                val noteCount = itemToDelete.noteCount
+                val fullMsg = if (docCount > 0 || noteCount > 0) {
+                    "${stringResource(R.string.case_delete_with_counts_prefix, docCount, noteCount)}\n\n$baseMsg"
+                } else {
+                    baseMsg
+                }
                 Text(
-                    text = stringResource(R.string.case_delete_all_hearings_message),
+                    text = fullMsg,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

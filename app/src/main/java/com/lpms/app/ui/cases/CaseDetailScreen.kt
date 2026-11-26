@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -46,7 +48,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -54,9 +62,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +77,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.ui.theme.AppTheme
@@ -77,6 +88,7 @@ import com.lpms.app.data.HearingEntity
 import com.lpms.app.ui.components.lpmsTonalTextFieldColors
 import com.lpms.app.ui.diary.DiaryCalendarDialog
 import com.lpms.app.util.ContactActions
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,6 +104,8 @@ fun CaseDetailScreen(
     BackHandler(enabled = !isDrawerOpen, onBack = onNavigateBack)
 
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     val moduleColors = AppTheme.moduleColors
     val tealColors = moduleColors.caseFiles
     val clientColors = moduleColors.clients
@@ -104,14 +118,23 @@ fun CaseDetailScreen(
     val clients by caseViewModel.allClients.collectAsStateWithLifecycle()
     val datesWithCases by caseViewModel.datesWithCases.collectAsStateWithLifecycle()
 
+    LaunchedEffect(caseViewModel) {
+        caseViewModel.documentEvents.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
     var showEditSheet by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showAddHearingDialog by remember { mutableStateOf(false) }
+
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 4 })
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -195,19 +218,92 @@ fun CaseDetailScreen(
         val client = current.client
         val nextHearing = current.nextHearing
 
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentAlignment = Alignment.TopCenter,
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            LazyColumn(
+            val tabTitles = listOf(
+                stringResource(R.string.case_tab_overview) to null,
+                stringResource(R.string.case_tab_history) to null,
+                stringResource(R.string.case_tab_documents) to current.documents.size.takeIf { it > 0 },
+                stringResource(R.string.case_tab_notes) to current.notes.size.takeIf { it > 0 },
+            )
+
+            ScrollableTabRow(
+                selectedTabIndex = pagerState.currentPage,
+                containerColor = MaterialTheme.colorScheme.background,
+                contentColor = tealColors.content,
+                edgePadding = 12.dp,
+                indicator = { tabPositions ->
+                    if (pagerState.currentPage < tabPositions.size) {
+                        TabRowDefaults.SecondaryIndicator(
+                            modifier = Modifier.tabIndicatorOffset(tabPositions[pagerState.currentPage]),
+                            height = 3.dp,
+                            color = tealColors.content,
+                        )
+                    }
+                },
+                divider = {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+                },
+                modifier = Modifier.widthIn(max = 680.dp),
+            ) {
+                tabTitles.forEachIndexed { index, (label, badgeCount) ->
+                    val selected = pagerState.currentPage == index
+                    Tab(
+                        selected = selected,
+                        onClick = {
+                            coroutineScope.launch { pagerState.animateScrollToPage(index) }
+                        },
+                        selectedContentColor = tealColors.content,
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("case_detail_tab_$index"),
+                        text = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    ),
+                                    maxLines = 1,
+                                )
+                                if (badgeCount != null) {
+                                    Surface(
+                                        shape = PillShape,
+                                        color = if (selected) tealColors.container else MaterialTheme.colorScheme.surfaceVariant,
+                                    ) {
+                                        Text(
+                                            text = badgeCount.toString(),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (selected) tealColors.content else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+
+            HorizontalPager(
+                state = pagerState,
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 680.dp),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
+            ) { page ->
+                when (page) {
+                    0 -> LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
                 // Highlighted Next Hearing banner
                 if (nextHearing != null) {
                     item(key = "next_hearing_highlight") {
@@ -499,70 +595,93 @@ fun CaseDetailScreen(
                             }
                         }
                     }
-                }
+                    }
+                    }
 
-                // Hearing History header + Add Hearing button
-                item(key = "hearing_history_header") {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "${stringResource(R.string.case_hearing_history)} (${current.hearings.size})",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-
-                        if (!c.isDisposed) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Button(
-                                onClick = { showAddHearingDialog = true },
-                                shape = PillShape,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = tealColors.content,
-                                    contentColor = tealColors.onAccent,
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("case_add_hearing_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
+                    1 -> LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        // Hearing History header + Add Hearing button
+                        item(key = "hearing_history_header") {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = "${stringResource(R.string.case_hearing_history)} (${current.hearings.size})",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(stringResource(R.string.case_add_hearing))
+
+                                if (!c.isDisposed) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Button(
+                                        onClick = { showAddHearingDialog = true },
+                                        shape = PillShape,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = tealColors.content,
+                                            contentColor = tealColors.onAccent,
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("case_add_hearing_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Add,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(stringResource(R.string.case_add_hearing))
+                                    }
+                                }
+                            }
+                        }
+
+                        if (current.hearings.isEmpty()) {
+                            item(key = "no_hearings") {
+                                Surface(
+                                    shape = CardCornerShape,
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.case_no_hearings),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(18.dp),
+                                    )
+                                }
+                            }
+                        } else {
+                            val hearingsList = current.hearings
+                            items(
+                                count = hearingsList.size,
+                                key = { idx -> hearingsList[idx].id },
+                            ) { index ->
+                                HearingTimelineCard(
+                                    hearing = hearingsList[index],
+                                    isLast = index == hearingsList.lastIndex,
+                                    onClick = { onOpenDiaryDate(hearingsList[index].date) },
+                                )
                             }
                         }
                     }
-                }
 
-                if (current.hearings.isEmpty()) {
-                    item(key = "no_hearings") {
-                        Surface(
-                            shape = CardCornerShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.case_no_hearings),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(18.dp),
-                            )
-                        }
-                    }
-                } else {
-                    val hearingsList = current.hearings
-                    items(
-                        count = hearingsList.size,
-                        key = { idx -> hearingsList[idx].id },
-                    ) { index ->
-                        HearingTimelineCard(
-                            hearing = hearingsList[index],
-                            isLast = index == hearingsList.lastIndex,
-                            onClick = { onOpenDiaryDate(hearingsList[index].date) },
-                        )
-                    }
+                    2 -> DocumentsTab(
+                        caseId = caseId,
+                        documents = current.documents,
+                        caseViewModel = caseViewModel,
+                        onShowMessage = { msg ->
+                            coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
+                        },
+                    )
+
+                    else -> NotesTab(
+                        caseId = caseId,
+                        notes = current.notes,
+                        caseViewModel = caseViewModel,
+                    )
                 }
             }
         }
@@ -606,7 +725,17 @@ fun CaseDetailScreen(
             shape = CardCornerShape,
             containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(stringResource(R.string.case_delete_title)) },
-            text = { Text(stringResource(R.string.case_delete_all_hearings_message)) },
+            text = {
+                val baseMsg = stringResource(R.string.case_delete_all_hearings_message)
+                val docCount = detail?.documents?.size ?: 0
+                val noteCount = detail?.notes?.size ?: 0
+                val fullMsg = if (docCount > 0 || noteCount > 0) {
+                    "${stringResource(R.string.case_delete_with_counts_prefix, docCount, noteCount)}\n\n$baseMsg"
+                } else {
+                    baseMsg
+                }
+                Text(fullMsg)
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
