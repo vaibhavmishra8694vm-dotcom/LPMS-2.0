@@ -388,13 +388,24 @@ fun CaseFilesScreen(
                 val baseMsg = stringResource(R.string.case_delete_all_hearings_message)
                 val docCount = itemToDelete.documentCount
                 val noteCount = itemToDelete.noteCount
-                val fullMsg = if (docCount > 0 || noteCount > 0) {
-                    "${stringResource(R.string.case_delete_with_counts_prefix, docCount, noteCount)}\n\n$baseMsg"
-                } else {
-                    baseMsg
+                val draftCount = itemToDelete.draftCount
+                val parts = buildList {
+                    if (docCount > 0 || noteCount > 0) {
+                        add(stringResource(R.string.case_delete_with_counts_prefix, docCount, noteCount))
+                    }
+                    add(baseMsg)
+                    if (draftCount > 0) {
+                        add(
+                            if (draftCount == 1) {
+                                stringResource(R.string.case_delete_drafts_kept_singular)
+                            } else {
+                                stringResource(R.string.case_delete_drafts_kept_plural, draftCount)
+                            }
+                        )
+                    }
                 }
                 Text(
-                    text = fullMsg,
+                    text = parts.joinToString("\n\n"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

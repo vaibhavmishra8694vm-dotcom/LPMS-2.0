@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,6 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -51,8 +53,10 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,6 +90,8 @@ fun BusinessCardScreen(
     val coroutineScope = rememberCoroutineScope()
     val moduleColors = AppTheme.moduleColors
     val savedProfile by profileViewModel.profile.collectAsStateWithLifecycle()
+    val paymentQr by profileViewModel.paymentQr.collectAsStateWithLifecycle()
+    var showPaymentQrFullScreen by remember { mutableStateOf(false) }
 
     val displayProfile = savedProfile ?: AdvocateProfileEntity()
     val templates = remember { BusinessCardTemplate.entries }
@@ -195,11 +201,13 @@ fun BusinessCardScreen(
                     BusinessCardView(
                         profile = displayProfile,
                         template = pageTemplate,
+                        paymentQr = paymentQr,
                         onLongPress = {
                             if (!displayProfile.isEmpty) {
                                 BusinessCardExporter.shareBusinessCardPng(
                                     context,
                                     displayProfile.copy(selectedTemplate = pageTemplate.id),
+                                    paymentQr,
                                 )
                             }
                         },
@@ -250,6 +258,127 @@ fun BusinessCardScreen(
                     }
                 }
 
+                // Payment QR mode controls on Business Card
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = moduleColors.tonalCardBg,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .testTag("card_payment_qr_controls"),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.QrCode2,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.payment_qr_card_mode_label),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            if (paymentQr.isConfigured) {
+                                TextButton(
+                                    onClick = { showPaymentQrFullScreen = true },
+                                    modifier = Modifier.testTag("card_show_payment_qr_button"),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.payment_qr_show_fullscreen),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    )
+                                }
+                            }
+                        }
+
+                        if (paymentQr.isConfigured) {
+                            CardQrModeSelectorRow(
+                                selectedMode = paymentQr.cardQrMode,
+                                onSelectMode = profileViewModel::setCardQrMode,
+                            )
+
+                            if (paymentQr.upiId.isNotBlank()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(MaterialTheme.colorScheme.surface)
+                                        .clickable {
+                                            profileViewModel.setShowUpiIdOnCard(!paymentQr.showUpiIdOnCard)
+                                        }
+                                        .minimumInteractiveComponentSize()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                        .testTag("card_show_upi_id_toggle"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.payment_qr_show_upi_on_card),
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = paymentQr.upiId,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Switch(
+                                        checked = paymentQr.showUpiIdOnCard,
+                                        onCheckedChange = profileViewModel::setShowUpiIdOnCard,
+                                    )
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .clickable(onClick = onEditProfile)
+                                    .minimumInteractiveComponentSize()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    .testTag("card_add_payment_qr_cta"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.payment_qr_card_setup_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.payment_qr_card_setup_action),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Action buttons: Share PNG & Export PDF
                 Column(
                     modifier = Modifier
@@ -262,7 +391,7 @@ fun BusinessCardScreen(
                             if (displayProfile.isEmpty) {
                                 onEditProfile()
                             } else {
-                                BusinessCardExporter.shareBusinessCardPng(context, previewProfile)
+                                BusinessCardExporter.shareBusinessCardPng(context, previewProfile, paymentQr)
                             }
                         },
                         shape = PillShape,
@@ -294,7 +423,7 @@ fun BusinessCardScreen(
                     if (!displayProfile.isEmpty) {
                         FilledTonalButton(
                             onClick = {
-                                BusinessCardExporter.shareBusinessCardPdf(context, previewProfile)
+                                BusinessCardExporter.shareBusinessCardPdf(context, previewProfile, paymentQr)
                             },
                             shape = PillShape,
                             colors = ButtonDefaults.filledTonalButtonColors(
@@ -323,6 +452,14 @@ fun BusinessCardScreen(
                 Spacer(modifier = Modifier.height(12.dp))
             }
         }
+    }
+
+    if (showPaymentQrFullScreen && paymentQr.isConfigured) {
+        PaymentQrFullScreenDialog(
+            profile = displayProfile,
+            paymentQr = paymentQr,
+            onDismiss = { showPaymentQrFullScreen = false },
+        )
     }
 }
 

@@ -83,6 +83,8 @@ import com.lpms.app.data.extractTenDigitLocalNumber
 import com.lpms.app.ui.components.PhoneNumberField
 import com.lpms.app.ui.components.isValidTenDigitPhone
 import com.lpms.app.ui.components.lpmsTonalTextFieldColors
+import com.lpms.app.ui.profile.PaymentQrFullScreenDialog
+import com.lpms.app.ui.profile.PaymentQrProfileSection
 import com.lpms.app.ui.profile.PhotoEditorScreen
 import com.lpms.app.ui.profile.PhotoPickerSheet
 import com.lpms.app.ui.profile.ProfileViewModel
@@ -105,6 +107,7 @@ fun ProfileScreen(
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val savedProfile by profileViewModel.profile.collectAsStateWithLifecycle()
+    val paymentQr by profileViewModel.paymentQr.collectAsStateWithLifecycle()
     val fieldShape = RoundedCornerShape(16.dp)
     val textFieldColors = lpmsTonalTextFieldColors()
 
@@ -127,9 +130,15 @@ fun ProfileScreen(
 
     var showPhotoSheet by remember { mutableStateOf(false) }
     var editorSourceBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var qrCropSourceBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraForQr by remember { mutableStateOf(false) }
+    var showPaymentQrFullScreen by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = !isDrawerOpen && editorSourceBitmap == null, onBack = onNavigateBack)
+    BackHandler(
+        enabled = !isDrawerOpen && editorSourceBitmap == null && qrCropSourceBitmap == null,
+        onBack = onNavigateBack,
+    )
 
     LaunchedEffect(savedProfile) {
         val current = savedProfile
@@ -151,6 +160,8 @@ fun ProfileScreen(
 
     val cameraDeniedMsg = stringResource(R.string.photo_camera_permission_denied)
     val savedMessage = stringResource(R.string.profile_saved_message)
+    val qrSavedMessage = stringResource(R.string.payment_qr_saved_message)
+    val qrRemovedMessage = stringResource(R.string.payment_qr_removed_message)
 
     fun persistPhotoImmediately(newPath: String?) {
         photoPath = newPath
@@ -186,23 +197,44 @@ fun ProfileScreen(
         }
     }
 
+    val qrGalleryPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val bmp = withContext(Dispatchers.IO) {
+                    BusinessCardExporter.decodeBitmapFromUri(context, uri)
+                }
+                if (bmp != null) {
+                    qrCropSourceBitmap = bmp
+                }
+            }
+        }
+    }
+
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture(),
     ) { success ->
         val uri = pendingCameraUri
+        val forQr = pendingCameraForQr
         if (success && uri != null) {
             coroutineScope.launch {
                 val bmp = withContext(Dispatchers.IO) {
                     BusinessCardExporter.decodeBitmapFromUri(context, uri)
                 }
                 if (bmp != null) {
-                    editorSourceBitmap = bmp
+                    if (forQr) {
+                        qrCropSourceBitmap = bmp
+                    } else {
+                        editorSourceBitmap = bmp
+                    }
                 }
             }
         }
     }
 
-    fun launchCameraCapture() {
+    fun launchCameraCapture(forQr: Boolean) {
+        pendingCameraForQr = forQr
         runCatching {
             val dir = File(context.cacheDir, "camera_photos").apply { mkdirs() }
             val photoFile = File(dir, "capture_${System.currentTimeMillis()}.jpg")
@@ -220,7 +252,7 @@ fun ProfileScreen(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
-            launchCameraCapture()
+            launchCameraCapture(forQr = pendingCameraForQr)
         } else {
             coroutineScope.launch {
                 snackbarHostState.showSnackbar(cameraDeniedMsg)
@@ -228,19 +260,45 @@ fun ProfileScreen(
         }
     }
 
-    fun requestCameraAndCapture() {
+    fun requestCameraAndCapture(forQr: Boolean = false) {
+        pendingCameraForQr = forQr
         val granted = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.CAMERA,
         ) == PackageManager.PERMISSION_GRANTED
         if (granted) {
-            launchCameraCapture()
+            launchCameraCapture(forQr = forQr)
         } else {
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
-    // Full-screen Photo Editor when editing/cropping a captured or chosen photo
+    // Full-screen square crop-only Photo Editor for Payment QR image upload
+    val activeQrCropBitmap = qrCropSourceBitmap
+    if (activeQrCropBitmap != null) {
+        PhotoEditorScreen(
+            sourceBitmap = activeQrCropBitmap,
+            cropOnlySquare = true,
+            titleRes = R.string.payment_qr_crop_title,
+            onSaveBitmap = { rendered ->
+                profileViewModel.saveUploadedQrBitmapSync(rendered)
+            },
+            onSaved = {
+                qrCropSourceBitmap = null
+                profileViewModel.onUploadedQrSaved(defaultPayeeName = fullName.trim())
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar(qrSavedMessage)
+                }
+            },
+            onCancel = {
+                qrCropSourceBitmap = null
+            },
+            modifier = modifier,
+        )
+        return
+    }
+
+    // Full-screen Photo Editor when editing/cropping a captured or chosen profile photo
     val activeEditorBitmap = editorSourceBitmap
     if (activeEditorBitmap != null) {
         PhotoEditorScreen(
@@ -549,6 +607,49 @@ fun ProfileScreen(
                         .testTag("profile_office_input"),
                 )
 
+                Spacer(modifier = Modifier.height(4.dp))
+
+                PaymentQrProfileSection(
+                    paymentQr = paymentQr,
+                    defaultPayeeName = fullName.trim().ifBlank { savedProfile?.fullName.orEmpty() },
+                    onChooseQrFromGallery = {
+                        qrGalleryPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+                    },
+                    onTakeQrPhoto = { requestCameraAndCapture(forQr = true) },
+                    onGenerateFromUpi = { upiId, payeeName ->
+                        profileViewModel.generatePaymentQrFromUpi(
+                            upiId = upiId,
+                            payeeName = payeeName,
+                        ) { ok ->
+                            if (ok) {
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(qrSavedMessage)
+                                }
+                            }
+                        }
+                    },
+                    onUpdateUpiDetails = { upiId, payeeName ->
+                        profileViewModel.updatePaymentUpiDetails(upiId = upiId, payeeName = payeeName)
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar(qrSavedMessage)
+                        }
+                    },
+                    onShowUpiIdOnCardChange = profileViewModel::setShowUpiIdOnCard,
+                    onCardQrModeChange = profileViewModel::setCardQrMode,
+                    onOpenFullScreen = { showPaymentQrFullScreen = true },
+                    onShareQr = {
+                        BusinessCardExporter.sharePaymentQrPng(context, savedProfile, paymentQr)
+                    },
+                    onRemoveQr = {
+                        profileViewModel.removePaymentQr()
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar(qrRemovedMessage)
+                        }
+                    },
+                )
+
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Button(
@@ -609,7 +710,7 @@ fun ProfileScreen(
     if (showPhotoSheet) {
         PhotoPickerSheet(
             hasExistingPhoto = photoPath != null,
-            onTakePhoto = { requestCameraAndCapture() },
+            onTakePhoto = { requestCameraAndCapture(forQr = false) },
             onChooseFromGallery = {
                 photoPickerLauncher.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
@@ -632,6 +733,14 @@ fun ProfileScreen(
                 persistPhotoImmediately(null)
             },
             onDismiss = { showPhotoSheet = false },
+        )
+    }
+
+    if (showPaymentQrFullScreen && paymentQr.isConfigured) {
+        PaymentQrFullScreenDialog(
+            profile = savedProfile,
+            paymentQr = paymentQr,
+            onDismiss = { showPaymentQrFullScreen = false },
         )
     }
 }

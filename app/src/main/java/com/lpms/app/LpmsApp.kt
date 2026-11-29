@@ -19,6 +19,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.lpms.app.navigation.MainTab
 import com.lpms.app.navigation.Screen
 import com.lpms.app.ui.cases.CaseDetailScreen
 import com.lpms.app.ui.cases.CaseListScreen
@@ -28,6 +29,8 @@ import com.lpms.app.ui.clients.ClientListScreen
 import com.lpms.app.ui.clients.ClientViewModel
 import com.lpms.app.ui.components.AppDrawer
 import com.lpms.app.ui.diary.DiaryViewModel
+import com.lpms.app.ui.drafts.DraftEditorScreen
+import com.lpms.app.ui.drafts.DraftViewModel
 import com.lpms.app.ui.profile.BusinessCardScreen
 import com.lpms.app.ui.profile.ProfileViewModel
 import com.lpms.app.ui.research.NotebookScreen
@@ -65,11 +68,15 @@ fun LpmsApp(
     val sourcesViewModel: SourcesViewModel = viewModel(
         factory = remember(context) { SourcesViewModel.factory(context) },
     )
+    val draftViewModel: DraftViewModel = viewModel(
+        factory = remember(context) { DraftViewModel.factory(context) },
+    )
     val resolvedSettingsViewModel: SettingsViewModel = settingsViewModel ?: viewModel(
         factory = remember(context) { SettingsViewModel.factory(context) },
     )
 
     val profile by profileViewModel.profile.collectAsStateWithLifecycle()
+    val paymentQr by profileViewModel.paymentQr.collectAsStateWithLifecycle()
     val settings by resolvedSettingsViewModel.settings.collectAsStateWithLifecycle()
     val backStack by lpmsViewModel.backStack.collectAsStateWithLifecycle()
     val selectedTab by lpmsViewModel.selectedTab.collectAsStateWithLifecycle()
@@ -81,6 +88,7 @@ fun LpmsApp(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val homeScrollState = rememberScrollState()
     val caseFilesListState = rememberLazyListState()
+    val draftsListState = rememberLazyListState()
     val researchListState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
 
@@ -125,8 +133,10 @@ fun LpmsApp(
                     selectedTab = selectedTab,
                     onSelectTab = lpmsViewModel::selectTab,
                     profile = profile,
+                    paymentQr = paymentQr,
                     settings = settings,
                     caseViewModel = caseViewModel,
+                    draftViewModel = draftViewModel,
                     notebookViewModel = notebookViewModel,
                     onOpenDrawer = {
                         coroutineScope.launch {
@@ -154,11 +164,15 @@ fun LpmsApp(
                     onOpenClientDetail = { clientId ->
                         lpmsViewModel.navigateTo(Screen.ClientDetail(clientId))
                     },
+                    onOpenDraft = { draftId ->
+                        lpmsViewModel.navigateTo(Screen.DraftEditor(draftId))
+                    },
                     onOpenNotebook = { notebookId ->
                         lpmsViewModel.navigateTo(Screen.NotebookDetail(notebookId))
                     },
                     homeScrollState = homeScrollState,
                     caseFilesListState = caseFilesListState,
+                    draftsListState = draftsListState,
                     researchListState = researchListState,
                     isDrawerOpen = drawerState.isOpen,
                 )
@@ -190,12 +204,21 @@ fun LpmsApp(
                 is Screen.CaseDetail -> CaseDetailScreen(
                     caseId = screen.caseId,
                     caseViewModel = caseViewModel,
+                    draftViewModel = draftViewModel,
                     onNavigateBack = { lpmsViewModel.navigateBack() },
                     onOpenClientDetail = { clientId ->
                         lpmsViewModel.navigateTo(Screen.ClientDetail(clientId))
                     },
                     onOpenDiaryDate = { isoDate ->
                         lpmsViewModel.navigateTo(Screen.CaseDiary(initialDate = isoDate))
+                    },
+                    onOpenDraftsForCase = { linkedCaseId ->
+                        draftViewModel.resetFilters()
+                        draftViewModel.setLinkedCaseFilter(linkedCaseId)
+                        lpmsViewModel.openTab(MainTab.DRAFTS)
+                    },
+                    onOpenDraft = { draftId ->
+                        lpmsViewModel.navigateTo(Screen.DraftEditor(draftId))
                     },
                     isDrawerOpen = drawerState.isOpen,
                 )
@@ -239,6 +262,13 @@ fun LpmsApp(
 
                 Screen.Settings -> SettingsScreen(
                     settingsViewModel = resolvedSettingsViewModel,
+                    onNavigateBack = { lpmsViewModel.navigateBack() },
+                    isDrawerOpen = drawerState.isOpen,
+                )
+
+                is Screen.DraftEditor -> DraftEditorScreen(
+                    draftId = screen.draftId,
+                    draftViewModel = draftViewModel,
                     onNavigateBack = { lpmsViewModel.navigateBack() },
                     isDrawerOpen = drawerState.isOpen,
                 )

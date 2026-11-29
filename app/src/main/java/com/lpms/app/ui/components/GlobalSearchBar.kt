@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
@@ -55,6 +56,7 @@ import com.example.ui.theme.CardCornerShape
 import com.example.ui.theme.PillShape
 import com.lpms.app.data.CaseListItem
 import com.lpms.app.data.ClientEntity
+import com.lpms.app.data.Draft
 
 @Composable
 fun GlobalSearchBar(
@@ -62,9 +64,11 @@ fun GlobalSearchBar(
     onQueryChange: (String) -> Unit,
     cases: List<CaseListItem>,
     clients: List<ClientEntity>,
+    drafts: List<Draft> = emptyList(),
     showDisposedCases: Boolean = true,
     onCaseSelected: (Long) -> Unit,
     onClientSelected: (Long) -> Unit,
+    onDraftSelected: (Long) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val moduleColors = AppTheme.moduleColors
@@ -98,6 +102,16 @@ fun GlobalSearchBar(
                     client.fullPhone.lowercase().contains(trimmed) ||
                     client.alternatePhone.lowercase().contains(trimmed) ||
                     client.email.lowercase().contains(trimmed)
+            }.take(6)
+        }
+    }
+
+    val matchedDrafts = remember(trimmed, drafts) {
+        if (trimmed.isEmpty()) {
+            emptyList()
+        } else {
+            drafts.filter { draft ->
+                draft.title.lowercase().contains(trimmed)
             }.take(6)
         }
     }
@@ -188,7 +202,7 @@ fun GlobalSearchBar(
                     .padding(top = 10.dp)
                     .testTag("home_global_search_results"),
             ) {
-                if (matchedCases.isEmpty() && matchedClients.isEmpty()) {
+                if (matchedCases.isEmpty() && matchedClients.isEmpty() && matchedDrafts.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -362,6 +376,86 @@ fun GlobalSearchBar(
                                     )
                                 }
                                 if (index < matchedClients.lastIndex) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                                        modifier = Modifier.padding(start = 66.dp, end = 16.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        if ((matchedCases.isNotEmpty() || matchedClients.isNotEmpty()) && matchedDrafts.isNotEmpty()) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.padding(vertical = 6.dp),
+                            )
+                        }
+
+                        if (matchedDrafts.isNotEmpty()) {
+                            Text(
+                                text = stringResource(R.string.global_search_drafts_header),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+                            )
+
+                            matchedDrafts.forEachIndexed { index, draft ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            focusManager.clearFocus()
+                                            onDraftSelected(draft.id)
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                        .testTag("global_search_draft_${draft.id}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(moduleColors.drafts.container),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.EditNote,
+                                            contentDescription = null,
+                                            tint = moduleColors.drafts.content,
+                                            modifier = Modifier.size(19.dp),
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.width(12.dp))
+
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = draft.title.ifBlank { "Untitled Draft" },
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = draft.templateType,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                if (index < matchedDrafts.lastIndex) {
                                     HorizontalDivider(
                                         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
                                         modifier = Modifier.padding(start = 66.dp, end = 16.dp),

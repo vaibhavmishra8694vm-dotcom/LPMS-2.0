@@ -6,8 +6,12 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="lpms_gemini_secret.xml" />
+        <exclude domain="file" path="payment_qr.png" />
+        <exclude domain="file" path="datastore/lpms_payment_qr.preferences_pb" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="lpms_gemini_secret.xml" />
+        <exclude domain="file" path="payment_qr.png" />
+        <exclude domain="file" path="datastore/lpms_payment_qr.preferences_pb" />
     </device-transfer>
 </data-extraction-rules>

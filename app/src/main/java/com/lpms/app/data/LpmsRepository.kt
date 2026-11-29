@@ -20,6 +20,7 @@ data class CaseDetailData(
     val hearings: List<HearingEntity>,
     val documents: List<CaseDocument> = emptyList(),
     val notes: List<CaseNote> = emptyList(),
+    val drafts: List<Draft> = emptyList(),
 ) {
     val nextHearing: HearingEntity?
         get() {
@@ -64,6 +65,7 @@ class LpmsRepository(
     private val profileDao: ProfileDao = database.profileDao()
     private val caseDocumentDao: CaseDocumentDao = database.caseDocumentDao()
     private val caseNoteDao: CaseNoteDao = database.caseNoteDao()
+    private val draftDao: DraftDao = database.draftDao()
 
     // -------------------- MIGRATION HELPER --------------------
 
@@ -262,13 +264,15 @@ class LpmsRepository(
                     diaryDao.observeHearingsForCase(caseId),
                     caseDocumentDao.observeForCase(caseId),
                     caseNoteDao.observeForCase(caseId),
-                ) { client, hearings, documents, notes ->
+                    draftDao.observeDraftsForCase(caseId),
+                ) { client, hearings, documents, notes, drafts ->
                     CaseDetailData(
                         caseEntity = caseEntity,
                         client = client,
                         hearings = hearings,
                         documents = documents,
                         notes = notes,
+                        drafts = drafts,
                     )
                 }
             }
@@ -281,12 +285,14 @@ class LpmsRepository(
         val hearings = diaryDao.getHearingsForCaseOnce(caseId)
         val documents = caseDocumentDao.getForCaseOnce(caseId)
         val notes = caseNoteDao.getForCaseOnce(caseId)
+        val drafts = draftDao.getForCaseOnce(caseId)
         return CaseDetailData(
             caseEntity = caseEntity,
             client = client,
             hearings = hearings,
             documents = documents,
             notes = notes,
+            drafts = drafts,
         )
     }
 
@@ -584,6 +590,107 @@ class LpmsRepository(
             caseNoteDao.deleteById(noteId)
             caseDao.touchCaseUpdatedAt(caseId)
         }
+    }
+
+    // -------------------- DRAFTS --------------------
+
+    fun observeAllDraftItems(): Flow<List<DraftListItem>> =
+        draftDao.observeAllDraftItems()
+
+    fun observeAllDrafts(): Flow<List<Draft>> =
+        draftDao.observeAllDrafts()
+
+    fun observeDraftById(draftId: Long): Flow<Draft?> =
+        draftDao.observeDraftById(draftId)
+
+    suspend fun getDraftByIdOnce(draftId: Long): Draft? =
+        draftDao.getById(draftId)
+
+    suspend fun getProfileOnce(): AdvocateProfileEntity? =
+        profileDao.getProfile()
+
+    suspend fun createDraft(
+        title: String,
+        body: String,
+        templateType: String,
+        caseId: Long?,
+        useLetterhead: Boolean = false,
+    ): Long {
+        val now = System.currentTimeMillis()
+        val resolvedTitle = title.trim().ifEmpty { DraftTemplates.specFor(templateType).defaultTitle }
+        return draftDao.insert(
+            Draft(
+                title = resolvedTitle,
+                body = body,
+                templateType = templateType,
+                caseId = caseId,
+                useLetterhead = useLetterhead,
+                createdAt = now,
+                updatedAt = now,
+            )
+        )
+    }
+
+    suspend fun duplicateDraft(draftId: Long): Long? {
+        val original = draftDao.getById(draftId) ?: return null
+        val now = System.currentTimeMillis()
+        val copyTitle = if (original.title.endsWith("(Copy)")) {
+            "${original.title} 2"
+        } else {
+            "${original.title} (Copy)"
+        }
+        return draftDao.insert(
+            original.copy(
+                id = 0L,
+                title = copyTitle,
+                createdAt = now,
+                updatedAt = now,
+            )
+        )
+    }
+
+    suspend fun updateDraftContent(
+        draftId: Long,
+        title: String,
+        body: String,
+    ) {
+        val cleanedTitle = title.trim().ifEmpty { "Untitled Draft" }
+        draftDao.updateContent(
+            draftId = draftId,
+            title = cleanedTitle,
+            body = body,
+            updatedAt = System.currentTimeMillis(),
+        )
+    }
+
+    suspend fun renameDraft(draftId: Long, newTitle: String) {
+        val cleaned = newTitle.trim()
+        if (cleaned.isEmpty()) return
+        draftDao.rename(
+            draftId = draftId,
+            title = cleaned,
+            updatedAt = System.currentTimeMillis(),
+        )
+    }
+
+    suspend fun updateDraftCaseLink(draftId: Long, caseId: Long?) {
+        draftDao.updateCaseId(
+            draftId = draftId,
+            caseId = caseId,
+            updatedAt = System.currentTimeMillis(),
+        )
+    }
+
+    suspend fun updateDraftUseLetterhead(draftId: Long, useLetterhead: Boolean) {
+        draftDao.updateUseLetterhead(
+            draftId = draftId,
+            useLetterhead = useLetterhead,
+            updatedAt = System.currentTimeMillis(),
+        )
+    }
+
+    suspend fun deleteDraft(draftId: Long) {
+        draftDao.deleteById(draftId)
     }
 
     suspend fun addHearingForCase(

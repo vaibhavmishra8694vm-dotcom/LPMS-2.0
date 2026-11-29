@@ -21,8 +21,9 @@ import java.io.File
         ChunkFts::class,
         CaseDocument::class,
         CaseNote::class,
+        Draft::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = false,
 )
 abstract class LpmsDatabase : RoomDatabase() {
@@ -35,6 +36,7 @@ abstract class LpmsDatabase : RoomDatabase() {
     abstract fun chunkDao(): ChunkDao
     abstract fun caseDocumentDao(): CaseDocumentDao
     abstract fun caseNoteDao(): CaseNoteDao
+    abstract fun draftDao(): DraftDao
 
     companion object {
         val MIGRATION_2_3 = object : Migration(2, 3) {
@@ -345,13 +347,39 @@ abstract class LpmsDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `drafts` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `body` TEXT NOT NULL,
+                        `templateType` TEXT NOT NULL,
+                        `caseId` INTEGER,
+                        `useLetterhead` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`caseId`) REFERENCES `cases`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_drafts_caseId` ON `drafts` (`caseId`)")
+            }
+        }
+
         private const val DB_NAME = "lpms_case_diary.db"
         private const val V9_BACKUP_FILE_NAME = "lpms_backup_v9.db"
+        private const val V10_BACKUP_FILE_NAME = "lpms_backup_v10.db"
 
-        private fun copyV9BackupOnceIfUpgrading(appContext: Context) {
+        private fun copyBackupOnceIfUpgrading(
+            appContext: Context,
+            backupFileName: String,
+            maxSourceVersion: Int,
+        ) {
             runCatching {
                 val dbFile = appContext.getDatabasePath(DB_NAME)
-                val backupFile = File(appContext.filesDir, V9_BACKUP_FILE_NAME)
+                val backupFile = File(appContext.filesDir, backupFileName)
                 if (!dbFile.exists() || dbFile.length() <= 0L || backupFile.exists()) {
                     return
                 }
@@ -362,8 +390,8 @@ abstract class LpmsDatabase : RoomDatabase() {
                         SQLiteDatabase.OPEN_READONLY,
                     ).use { it.version }
                 }.getOrDefault(0)
-                if (existingVersion in 1..9) {
-                    val tempFile = File(appContext.filesDir, "$V9_BACKUP_FILE_NAME.tmp")
+                if (existingVersion in 1..maxSourceVersion) {
+                    val tempFile = File(appContext.filesDir, "$backupFileName.tmp")
                     dbFile.inputStream().use { input ->
                         tempFile.outputStream().use { output ->
                             input.copyTo(output)
@@ -384,7 +412,8 @@ abstract class LpmsDatabase : RoomDatabase() {
             return instance ?: synchronized(this) {
                 instance ?: run {
                     val appContext = context.applicationContext
-                    copyV9BackupOnceIfUpgrading(appContext)
+                    copyBackupOnceIfUpgrading(appContext, V9_BACKUP_FILE_NAME, maxSourceVersion = 9)
+                    copyBackupOnceIfUpgrading(appContext, V10_BACKUP_FILE_NAME, maxSourceVersion = 10)
                     Room.databaseBuilder(
                         appContext,
                         LpmsDatabase::class.java,
@@ -399,6 +428,7 @@ abstract class LpmsDatabase : RoomDatabase() {
                             MIGRATION_7_8,
                             MIGRATION_8_9,
                             MIGRATION_9_10,
+                            MIGRATION_10_11,
                         )
                         .fallbackToDestructiveMigration(dropAllTables = true)
                         .build()

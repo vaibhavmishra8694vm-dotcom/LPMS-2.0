@@ -59,9 +59,12 @@ import com.example.ui.theme.CardCornerShape
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.ModuleColorPair
 import com.lpms.app.data.AdvocateProfileEntity
+import com.lpms.app.data.PaymentQrConfig
 import com.lpms.app.ui.cases.CaseViewModel
 import com.lpms.app.ui.components.GlobalSearchBar
+import com.lpms.app.ui.drafts.DraftViewModel
 import com.lpms.app.ui.profile.HomeBusinessCard
+import com.lpms.app.ui.profile.PaymentQrFullScreenDialog
 import com.lpms.app.util.BusinessCardExporter
 import com.lpms.app.util.ContactActions
 import java.util.Calendar
@@ -70,6 +73,8 @@ import java.util.Calendar
 fun HomeScreen(
     profile: AdvocateProfileEntity?,
     caseViewModel: CaseViewModel,
+    draftViewModel: DraftViewModel,
+    paymentQr: PaymentQrConfig = PaymentQrConfig(),
     showDisposedInSearch: Boolean = true,
     onCompleteProfileClick: () -> Unit,
     onEditCardClick: () -> Unit,
@@ -78,6 +83,7 @@ fun HomeScreen(
     onClientsClick: () -> Unit,
     onOpenCaseDetail: (Long) -> Unit,
     onOpenClientDetail: (Long) -> Unit,
+    onOpenDraft: (Long) -> Unit,
     scrollState: ScrollState = rememberScrollState(),
     modifier: Modifier = Modifier,
 ) {
@@ -85,7 +91,9 @@ fun HomeScreen(
     val moduleColors = AppTheme.moduleColors
     val allCases by caseViewModel.allCaseItems.collectAsStateWithLifecycle()
     val allClients by caseViewModel.allClients.collectAsStateWithLifecycle()
+    val allDrafts by draftViewModel.allDrafts.collectAsStateWithLifecycle()
     var globalQuery by rememberSaveable { mutableStateOf("") }
+    var showPaymentQrFullScreen by remember { mutableStateOf(false) }
 
     val greetingPrefixRes = remember { timeOfDayGreetingRes() }
     val greetingName = profile?.formattedAdvocateName?.takeIf { it.isNotBlank() }
@@ -118,25 +126,28 @@ fun HomeScreen(
                     .testTag("home_greeting"),
             )
 
-            // 2. Pill Global Search Bar (searches cases & clients together)
+            // 2. Pill Global Search Bar (searches cases, clients & drafts together)
             GlobalSearchBar(
                 query = globalQuery,
                 onQueryChange = { globalQuery = it },
                 cases = allCases,
                 clients = allClients,
+                drafts = allDrafts,
                 showDisposedCases = showDisposedInSearch,
                 onCaseSelected = onOpenCaseDetail,
                 onClientSelected = onOpenClientDetail,
+                onDraftSelected = onOpenDraft,
             )
 
             // 3. Digital Business Card widget (single-face)
             HomeBusinessCard(
                 profile = profile,
+                paymentQr = paymentQr,
                 onCompleteProfileClick = onCompleteProfileClick,
                 onEditCardClick = onEditCardClick,
                 onShareClick = {
                     if (profile != null && !profile.isEmpty) {
-                        BusinessCardExporter.shareBusinessCardPng(context, profile)
+                        BusinessCardExporter.shareBusinessCardPng(context, profile, paymentQr)
                     }
                 },
                 onCallClick = {
@@ -148,6 +159,11 @@ fun HomeScreen(
                     if (profile != null && profile.mobile.isNotBlank()) {
                         ContactActions.openWhatsApp(context, profile.mobile, profile.mobileCountryCode)
                     }
+                },
+                onShowPaymentQrClick = if (paymentQr.isConfigured) {
+                    { showPaymentQrFullScreen = true }
+                } else {
+                    null
                 },
             )
 
@@ -201,6 +217,14 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
         }
+    }
+
+    if (showPaymentQrFullScreen && paymentQr.isConfigured) {
+        PaymentQrFullScreenDialog(
+            profile = profile,
+            paymentQr = paymentQr,
+            onDismiss = { showPaymentQrFullScreen = false },
+        )
     }
 }
 

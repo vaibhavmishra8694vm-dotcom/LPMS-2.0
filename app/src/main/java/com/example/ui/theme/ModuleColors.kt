@@ -22,6 +22,7 @@ data class StatusColorSet(
 data class LpmsModuleColors(
     val diary: ModuleColorPair,
     val caseFiles: ModuleColorPair,
+    val drafts: ModuleColorPair,
     val clients: ModuleColorPair,
     val research: ModuleColorPair,
     val caseList: ModuleColorPair,
@@ -42,6 +43,11 @@ val LightModuleColors = LpmsModuleColors(
     caseFiles = ModuleColorPair(
         container = Color(0xFFD9F2EE),
         content = Color(0xFF0F9D8A),
+        onAccent = Color(0xFFFFFFFF),
+    ),
+    drafts = ModuleColorPair(
+        container = Color(0xFFDDF3E4),
+        content = Color(0xFF2E9E5B),
         onAccent = Color(0xFFFFFFFF),
     ),
     clients = ModuleColorPair(
@@ -94,6 +100,11 @@ val DarkModuleColors = LpmsModuleColors(
         content = Color(0xFF4FD6C2),
         onAccent = Color(0xFF04211E),
     ),
+    drafts = ModuleColorPair(
+        container = Color(0xFF11301D),
+        content = Color(0xFF5CD68A),
+        onAccent = Color(0xFF042111),
+    ),
     clients = ModuleColorPair(
         container = Color(0xFF2A1F45),
         content = Color(0xFFB79CFF),
@@ -136,6 +147,7 @@ val DarkModuleColors = LpmsModuleColors(
 val LightMonochromeModuleColors = LightModuleColors.copy(
     diary = LightModuleColors.homeNav,
     caseFiles = LightModuleColors.homeNav,
+    drafts = LightModuleColors.homeNav,
     clients = LightModuleColors.homeNav,
     research = LightModuleColors.homeNav,
     caseList = LightModuleColors.homeNav,
@@ -144,6 +156,7 @@ val LightMonochromeModuleColors = LightModuleColors.copy(
 val DarkMonochromeModuleColors = DarkModuleColors.copy(
     diary = DarkModuleColors.homeNav,
     caseFiles = DarkModuleColors.homeNav,
+    drafts = DarkModuleColors.homeNav,
     clients = DarkModuleColors.homeNav,
     research = DarkModuleColors.homeNav,
     caseList = DarkModuleColors.homeNav,

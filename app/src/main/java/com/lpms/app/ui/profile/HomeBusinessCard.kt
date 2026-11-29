@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,6 +47,7 @@ import com.example.ui.theme.AppTheme
 import com.example.ui.theme.CardCornerShape
 import com.example.ui.theme.PillShape
 import com.lpms.app.data.AdvocateProfileEntity
+import com.lpms.app.data.PaymentQrConfig
 
 @Composable
 fun HomeBusinessCard(
@@ -55,6 +57,8 @@ fun HomeBusinessCard(
     onShareClick: () -> Unit,
     onCallClick: () -> Unit,
     onWhatsAppClick: () -> Unit,
+    paymentQr: PaymentQrConfig = PaymentQrConfig(),
+    onShowPaymentQrClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (profile == null || profile.isEmpty) {
@@ -71,6 +75,7 @@ fun HomeBusinessCard(
         ) {
             BusinessCardView(
                 profile = profile,
+                paymentQr = paymentQr,
                 onClick = onEditCardClick,
                 onLongPress = onShareClick,
                 modifier = Modifier.testTag("home_business_card"),
@@ -97,6 +102,15 @@ fun HomeBusinessCard(
                     onClick = onEditCardClick,
                     testTag = "card_action_edit",
                 )
+                if (paymentQr.isConfigured && onShowPaymentQrClick != null) {
+                    CardQuickAction(
+                        icon = Icons.Rounded.QrCode2,
+                        label = stringResource(R.string.card_action_pay_qr),
+                        enabled = true,
+                        onClick = onShowPaymentQrClick,
+                        testTag = "card_action_pay_qr",
+                    )
+                }
                 CardQuickAction(
                     icon = Icons.Rounded.Call,
                     label = stringResource(R.string.card_action_call),
@@ -211,7 +225,7 @@ private fun CardQuickAction(
             .clip(RoundedCornerShape(14.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .minimumInteractiveComponentSize()
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = 4.dp, vertical = 4.dp)
             .testTag(testTag),
     ) {
         Box(

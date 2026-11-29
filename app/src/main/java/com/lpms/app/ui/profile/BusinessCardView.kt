@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocationOn
@@ -61,6 +62,8 @@ import com.example.ui.theme.LoraFontFamily
 import com.example.ui.theme.LpmsWhite
 import com.lpms.app.data.AdvocateProfileEntity
 import com.lpms.app.data.BusinessCardTemplate
+import com.lpms.app.data.CardQrMode
+import com.lpms.app.data.PaymentQrConfig
 import com.lpms.app.util.BusinessCardExporter
 import com.lpms.app.util.QrCodeGenerator
 import com.lpms.app.util.QrMatrix
@@ -189,6 +192,7 @@ fun BusinessCardView(
     profile: AdvocateProfileEntity,
     modifier: Modifier = Modifier,
     template: BusinessCardTemplate = profile.template,
+    paymentQr: PaymentQrConfig = PaymentQrConfig(),
     onClick: (() -> Unit)? = null,
     onLongPress: (() -> Unit)? = null,
 ) {
@@ -196,6 +200,22 @@ fun BusinessCardView(
     val photoImage = remember(profile.photoPath) {
         BusinessCardExporter.loadProfileBitmap(profile.photoPath)?.asImageBitmap()
     }
+    val paymentQrImage = remember(paymentQr.qrImagePath, paymentQr.imageVersion) {
+        if (paymentQr.isConfigured) {
+            BusinessCardExporter.loadPaymentQrBitmap(paymentQr.qrImagePath)?.asImageBitmap()
+        } else {
+            null
+        }
+    }
+    val effectiveQrMode = if (paymentQr.isConfigured && paymentQrImage != null) {
+        paymentQr.cardQrMode
+    } else {
+        CardQrMode.CONTACT
+    }
+    val showUpiLine = effectiveQrMode != CardQrMode.CONTACT &&
+        paymentQr.showUpiIdOnCard &&
+        paymentQr.upiId.isNotBlank()
+
     val qrMatrix = remember(
         profile.fullName,
         profile.designation,
@@ -343,8 +363,8 @@ fun BusinessCardView(
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // Contact lines (Phone, Email, Website, Office Address)
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    // Contact lines (Phone, Email, Website, Office Address, optional UPI ID)
+                    Column(verticalArrangement = Arrangement.spacedBy(if (showUpiLine) 2.dp else 3.dp)) {
                         if (profile.fullMobile.isNotBlank()) {
                             SingleFaceContactRow(
                                 icon = Icons.Rounded.Phone,
@@ -382,13 +402,23 @@ fun BusinessCardView(
                                 accent = palette.accent,
                                 textColor = palette.textMuted,
                                 fontFamily = bodyFont,
-                                maxLines = 2,
+                                maxLines = if (showUpiLine) 1 else 2,
+                            )
+                        }
+                        if (showUpiLine) {
+                            SingleFaceContactRow(
+                                icon = Icons.Rounded.AccountBalanceWallet,
+                                text = "UPI: ${paymentQr.upiId}",
+                                accent = palette.accent,
+                                textColor = palette.accent,
+                                fontFamily = bodyFont,
+                                maxLines = 1,
                             )
                         }
                     }
                 }
 
-                // Right column: LPMS monogram + scannable QR code
+                // Right column: LPMS monogram + scannable QR code(s)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceBetween,
@@ -405,29 +435,115 @@ fun BusinessCardView(
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    val qrCd = stringResource(R.string.cd_business_card_qr)
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = LpmsWhite,
-                    ) {
-                        QrCodeCanvas(
-                            matrix = qrMatrix,
-                            modifier = Modifier
-                                .padding(4.dp)
-                                .size(62.dp)
-                                .semantics { contentDescription = qrCd },
-                        )
+                    val contactQrCd = stringResource(R.string.cd_business_card_qr)
+                    val payQrCd = stringResource(R.string.cd_payment_qr_image)
+
+                    when (effectiveQrMode) {
+                        CardQrMode.BOTH -> {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = LpmsWhite,
+                                    ) {
+                                        QrCodeCanvas(
+                                            matrix = qrMatrix,
+                                            modifier = Modifier
+                                                .padding(3.dp)
+                                                .size(46.dp)
+                                                .semantics { contentDescription = contactQrCd },
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = stringResource(R.string.card_qr_caption_contact),
+                                        fontFamily = bodyFont,
+                                        fontSize = 7.sp,
+                                        color = palette.textMuted.copy(alpha = 0.88f),
+                                        maxLines = 1,
+                                    )
+                                }
+
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = LpmsWhite,
+                                    ) {
+                                        if (paymentQrImage != null) {
+                                            Image(
+                                                bitmap = paymentQrImage,
+                                                contentDescription = payQrCd,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier
+                                                    .padding(3.dp)
+                                                    .size(46.dp),
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = stringResource(R.string.card_qr_caption_pay_upi),
+                                        fontFamily = bodyFont,
+                                        fontSize = 7.sp,
+                                        color = palette.textMuted.copy(alpha = 0.88f),
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+
+                        CardQrMode.PAYMENT -> {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = LpmsWhite,
+                            ) {
+                                if (paymentQrImage != null) {
+                                    Image(
+                                        bitmap = paymentQrImage,
+                                        contentDescription = payQrCd,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .padding(4.dp)
+                                            .size(62.dp),
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.card_qr_caption_scan_to_pay),
+                                fontFamily = bodyFont,
+                                fontSize = 7.5.sp,
+                                color = palette.textMuted.copy(alpha = 0.85f),
+                                maxLines = 1,
+                            )
+                        }
+
+                        CardQrMode.CONTACT -> {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = LpmsWhite,
+                            ) {
+                                QrCodeCanvas(
+                                    matrix = qrMatrix,
+                                    modifier = Modifier
+                                        .padding(4.dp)
+                                        .size(62.dp)
+                                        .semantics { contentDescription = contactQrCd },
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.card_scan_qr_short),
+                                fontFamily = bodyFont,
+                                fontSize = 7.5.sp,
+                                color = palette.textMuted.copy(alpha = 0.85f),
+                                maxLines = 1,
+                            )
+                        }
                     }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = stringResource(R.string.card_scan_qr_short),
-                        fontFamily = bodyFont,
-                        fontSize = 7.5.sp,
-                        color = palette.textMuted.copy(alpha = 0.85f),
-                        maxLines = 1,
-                    )
                 }
             }
         }

@@ -7,4 +7,6 @@
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="lpms_gemini_secret.xml" />
+    <exclude domain="file" path="payment_qr.png" />
+    <exclude domain="file" path="datastore/lpms_payment_qr.preferences_pb" />
 </full-backup-content>

@@ -7,6 +7,7 @@ private val diaryInstanceCounter = AtomicLong(1L)
 enum class MainTab {
     HOME,
     CASE_FILES,
+    DRAFTS,
     RESEARCH,
 }
 
@@ -24,6 +25,7 @@ sealed interface Screen {
     data object Profile : Screen
     data object BusinessCard : Screen
     data object Settings : Screen
+    data class DraftEditor(val draftId: Long) : Screen
     data class NotebookDetail(val notebookId: Long) : Screen
     data class SourceTextViewer(
         val sourceId: Long,

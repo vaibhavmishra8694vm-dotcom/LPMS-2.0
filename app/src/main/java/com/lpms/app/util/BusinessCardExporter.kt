@@ -18,6 +18,8 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import com.lpms.app.data.AdvocateProfileEntity
 import com.lpms.app.data.BusinessCardTemplate
+import com.lpms.app.data.CardQrMode
+import com.lpms.app.data.PaymentQrConfig
 import java.io.File
 import java.io.FileOutputStream
 
@@ -81,6 +83,13 @@ object BusinessCardExporter {
         return runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
     }
 
+    fun loadPaymentQrBitmap(qrPath: String?): Bitmap? {
+        if (qrPath.isNullOrBlank()) return null
+        val file = File(qrPath)
+        if (!file.exists()) return null
+        return runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+    }
+
     private fun scaleDownSquareFriendly(bitmap: Bitmap, maxDim: Int): Bitmap {
         val w = bitmap.width
         val h = bitmap.height
@@ -94,7 +103,11 @@ object BusinessCardExporter {
     /**
      * Renders a single-face 3.5 : 2 Business Card PNG and launches Android Share Sheet.
      */
-    fun shareBusinessCardPng(context: Context, profile: AdvocateProfileEntity) {
+    fun shareBusinessCardPng(
+        context: Context,
+        profile: AdvocateProfileEntity,
+        paymentQr: PaymentQrConfig = PaymentQrConfig(),
+    ) {
         runCatching {
             val cardW = 1260
             val cardH = 720 // Exact 3.5 : 2 ratio
@@ -107,14 +120,25 @@ object BusinessCardExporter {
             canvas.drawColor(Color.parseColor("#F4F6FA"))
 
             val photoBitmap = loadProfileBitmap(profile.photoPath)
+            val paymentQrBitmap = if (paymentQr.isConfigured) loadPaymentQrBitmap(paymentQr.qrImagePath) else null
             val qrMatrix = QrCodeGenerator.encode(QrCodeGenerator.buildVCard(profile))
 
             canvas.save()
             canvas.translate(pad.toFloat(), pad.toFloat())
-            drawSingleFaceCard(canvas, cardW.toFloat(), cardH.toFloat(), profile, photoBitmap, qrMatrix)
+            drawSingleFaceCard(
+                canvas = canvas,
+                w = cardW.toFloat(),
+                h = cardH.toFloat(),
+                profile = profile,
+                photo = photoBitmap,
+                qrMatrix = qrMatrix,
+                paymentQr = paymentQr,
+                paymentQrBitmap = paymentQrBitmap,
+            )
             canvas.restore()
 
             photoBitmap?.recycle()
+            paymentQrBitmap?.recycle()
 
             val cacheDir = File(context.cacheDir, "shared_cards").apply { mkdirs() }
             val outFile = File(cacheDir, "lpms_business_card.png")
@@ -142,7 +166,11 @@ object BusinessCardExporter {
     /**
      * Renders a crisp single-face 3.5 : 2 Business Card PDF and launches Android Share Sheet.
      */
-    fun shareBusinessCardPdf(context: Context, profile: AdvocateProfileEntity) {
+    fun shareBusinessCardPdf(
+        context: Context,
+        profile: AdvocateProfileEntity,
+        paymentQr: PaymentQrConfig = PaymentQrConfig(),
+    ) {
         runCatching {
             val cardW = 1050
             val cardH = 600
@@ -157,14 +185,25 @@ object BusinessCardExporter {
             canvas.drawColor(Color.WHITE)
 
             val photoBitmap = loadProfileBitmap(profile.photoPath)
+            val paymentQrBitmap = if (paymentQr.isConfigured) loadPaymentQrBitmap(paymentQr.qrImagePath) else null
             val qrMatrix = QrCodeGenerator.encode(QrCodeGenerator.buildVCard(profile))
 
             canvas.save()
             canvas.translate(margin.toFloat(), margin.toFloat())
-            drawSingleFaceCard(canvas, cardW.toFloat(), cardH.toFloat(), profile, photoBitmap, qrMatrix)
+            drawSingleFaceCard(
+                canvas = canvas,
+                w = cardW.toFloat(),
+                h = cardH.toFloat(),
+                profile = profile,
+                photo = photoBitmap,
+                qrMatrix = qrMatrix,
+                paymentQr = paymentQr,
+                paymentQrBitmap = paymentQrBitmap,
+            )
             canvas.restore()
 
             photoBitmap?.recycle()
+            paymentQrBitmap?.recycle()
             pdf.finishPage(page)
 
             val cacheDir = File(context.cacheDir, "shared_cards").apply { mkdirs() }
@@ -188,6 +227,116 @@ object BusinessCardExporter {
             }
             context.startActivity(Intent.createChooser(shareIntent, "Share Business Card PDF"))
         }
+    }
+
+    /**
+     * Renders a crisp, high-contrast standalone Payment QR card PNG and launches Android Share Sheet.
+     */
+    fun sharePaymentQrPng(
+        context: Context,
+        profile: AdvocateProfileEntity?,
+        paymentQr: PaymentQrConfig,
+    ) {
+        if (!paymentQr.isConfigured) return
+        runCatching {
+            val qrBitmap = loadPaymentQrBitmap(paymentQr.qrImagePath) ?: return
+            val w = 1080
+            val h = 1360
+            val outBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(outBitmap)
+            canvas.drawColor(Color.parseColor("#F5F6F8"))
+
+            val cardMargin = 64f
+            val cardRect = RectF(cardMargin, cardMargin, w - cardMargin, h - cardMargin)
+            val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+            canvas.drawRoundRect(cardRect, 44f, 44f, cardPaint)
+
+            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#E3E7EE")
+                style = Paint.Style.STROKE
+                strokeWidth = 3f
+            }
+            canvas.drawRoundRect(cardRect, 44f, 44f, borderPaint)
+
+            val displayName = paymentQr.payeeName.trim()
+                .ifBlank { profile?.formattedAdvocateName.orEmpty() }
+                .ifBlank { "Advocate" }
+
+            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#141B29")
+                textSize = 54f
+                typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+            val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#546176")
+                textSize = 34f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+                textAlign = Paint.Align.CENTER
+            }
+            val upiPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#1A3A6B")
+                textSize = 38f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+
+            val centerX = w / 2f
+            canvas.drawText(ellipsize(displayName, titlePaint, cardRect.width() - 96f), centerX, 190f, titlePaint)
+            canvas.drawText("Scan to Pay via UPI", centerX, 246f, subPaint)
+
+            val qrSize = 720f
+            val qrLeft = (w - qrSize) / 2f
+            val qrTop = 300f
+            val qrDst = RectF(qrLeft, qrTop, qrLeft + qrSize, qrTop + qrSize)
+            val qrSrc = centerSquareRect(qrBitmap)
+            canvas.drawBitmap(qrBitmap, qrSrc, qrDst, Paint(Paint.FILTER_BITMAP_FLAG))
+
+            var footerY = qrTop + qrSize + 84f
+            if (paymentQr.upiId.isNotBlank()) {
+                canvas.drawText(
+                    ellipsize("UPI ID: ${paymentQr.upiId}", upiPaint, cardRect.width() - 96f),
+                    centerX,
+                    footerY,
+                    upiPaint,
+                )
+                footerY += 56f
+            }
+            canvas.drawText("Works with GPay, PhonePe, Paytm & all UPI apps", centerX, footerY, subPaint)
+
+            qrBitmap.recycle()
+
+            val cacheDir = File(context.cacheDir, "shared_cards").apply { mkdirs() }
+            val outFile = File(cacheDir, "lpms_payment_qr.png")
+            FileOutputStream(outFile).use { out ->
+                outBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+            outBitmap.recycle()
+
+            val contentUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                outFile,
+            )
+
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, contentUri)
+                putExtra(Intent.EXTRA_SUBJECT, "Payment QR - $displayName")
+                if (paymentQr.upiId.isNotBlank()) {
+                    putExtra(Intent.EXTRA_TEXT, "Pay $displayName via UPI: ${paymentQr.upiId}")
+                }
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(shareIntent, "Share Payment QR"))
+        }
+    }
+
+    private fun centerSquareRect(bitmap: Bitmap): Rect {
+        val side = minOf(bitmap.width, bitmap.height)
+        val left = (bitmap.width - side) / 2
+        val top = (bitmap.height - side) / 2
+        return Rect(left, top, left + side, top + side)
     }
 
     private data class ExportPalette(
@@ -297,7 +446,18 @@ object BusinessCardExporter {
         profile: AdvocateProfileEntity,
         photo: Bitmap?,
         qrMatrix: QrMatrix,
+        paymentQr: PaymentQrConfig = PaymentQrConfig(),
+        paymentQrBitmap: Bitmap? = null,
     ) {
+        val effectiveQrMode = if (paymentQr.isConfigured && paymentQrBitmap != null) {
+            paymentQr.cardQrMode
+        } else {
+            CardQrMode.CONTACT
+        }
+        val showUpiLine = effectiveQrMode != CardQrMode.CONTACT &&
+            paymentQr.showUpiIdOnCard &&
+            paymentQr.upiId.isNotBlank()
+
         val p = paletteFor(profile.template)
         val rect = RectF(0f, 0f, w, h)
         val radius = h * 0.06f
@@ -412,7 +572,8 @@ object BusinessCardExporter {
 
         // Name, Designation, Bar Council next to avatar
         val titleX = cx + avatarRadius + w * 0.028f
-        val maxIdentityW = w * 0.68f - titleX
+        val leftColumnLimit = if (effectiveQrMode == CardQrMode.BOTH) w * 0.56f else w * 0.68f
+        val maxIdentityW = (leftColumnLimit - titleX).coerceAtLeast(w * 0.22f)
 
         val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = p.textPrimary
@@ -450,20 +611,31 @@ object BusinessCardExporter {
         canvas.drawRect(leftPad, ruleY, leftPad + w * 0.13f, ruleY + 4f, accentPaint)
 
         // Contact details block (lower-left)
-        val contactMaxW = w * 0.62f
+        val contactMaxW = if (effectiveQrMode == CardQrMode.BOTH) w * 0.50f else w * 0.62f
+        val compactLines = showUpiLine &&
+            profile.fullMobile.isNotBlank() &&
+            profile.email.isNotBlank() &&
+            profile.website.isNotBlank() &&
+            profile.officeAddress.isNotBlank()
+
         val contactPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = p.textPrimary
-            textSize = h * 0.042f
+            textSize = h * if (compactLines) 0.037f else 0.042f
             typeface = Typeface.create(bodyFamily, Typeface.NORMAL)
         }
         val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = p.textMuted
-            textSize = h * 0.039f
+            textSize = h * if (compactLines) 0.035f else 0.039f
             typeface = Typeface.create(bodyFamily, Typeface.NORMAL)
         }
+        val upiPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = p.accent
+            textSize = h * if (compactLines) 0.036f else 0.039f
+            typeface = Typeface.create(bodyFamily, Typeface.BOLD)
+        }
 
-        var y = ruleY + h * 0.085f
-        val lineStep = h * 0.072f
+        var y = ruleY + h * if (compactLines) 0.070f else 0.085f
+        val lineStep = h * if (compactLines) 0.062f else 0.072f
 
         if (profile.fullMobile.isNotBlank()) {
             canvas.drawText(ellipsize("Tel: ${profile.fullMobile}", contactPaint, contactMaxW), leftPad, y, contactPaint)
@@ -479,48 +651,124 @@ object BusinessCardExporter {
         }
         if (profile.officeAddress.isNotBlank()) {
             val addr = profile.officeAddress.replace("\n", ", ")
+            val maxAddrLines = if (showUpiLine) 1 else 2
             val words = addr.split(Regex("\\s+"))
             var line = ""
             var linesDrawn = 0
             for (word in words) {
                 val candidate = if (line.isEmpty()) word else "$line $word"
                 if (mutedPaint.measureText(candidate) > contactMaxW && line.isNotEmpty()) {
-                    canvas.drawText(line, leftPad, y, mutedPaint)
-                    y += lineStep * 0.86f
+                    canvas.drawText(ellipsize(line, mutedPaint, contactMaxW), leftPad, y, mutedPaint)
+                    y += lineStep * 0.88f
                     linesDrawn++
-                    if (linesDrawn >= 2) break
+                    if (linesDrawn >= maxAddrLines) {
+                        line = ""
+                        break
+                    }
                     line = word
                 } else {
                     line = candidate
                 }
             }
-            if (line.isNotEmpty() && linesDrawn < 2) {
+            if (line.isNotEmpty() && linesDrawn < maxAddrLines) {
                 canvas.drawText(ellipsize(line, mutedPaint, contactMaxW), leftPad, y, mutedPaint)
+                y += lineStep * 0.94f
             }
         }
+        if (showUpiLine) {
+            canvas.drawText(ellipsize("UPI: ${paymentQr.upiId}", upiPaint, contactMaxW), leftPad, y, upiPaint)
+        }
 
-        // Right side: LPMS label + QR code tile
-        val qrSize = h * 0.38f
-        val qrLeft = w - leftPad - qrSize
-        val qrTop = (h - qrSize) * 0.54f
-        val qrPad = h * 0.025f
-
+        // Right side: LPMS label + QR code tile(s)
+        val qrBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
         val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = p.accent
             textSize = h * 0.036f
             typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("LPMS", qrLeft + qrSize / 2f, qrTop - h * 0.07f, brandPaint)
+        val scanPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = p.textMuted
+            textSize = h * 0.030f
+            typeface = Typeface.create(bodyFamily, Typeface.NORMAL)
+            textAlign = Paint.Align.CENTER
+        }
 
-        val qrBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        canvas.drawRoundRect(
-            RectF(qrLeft - qrPad, qrTop - qrPad, qrLeft + qrSize + qrPad, qrTop + qrSize + qrPad),
-            h * 0.03f,
-            h * 0.03f,
-            qrBgPaint,
-        )
+        if (effectiveQrMode == CardQrMode.BOTH && paymentQrBitmap != null) {
+            val tileSize = h * 0.27f
+            val tilePad = h * 0.018f
+            val gap = w * 0.022f
+            val totalBlockW = (tileSize + tilePad * 2) * 2 + gap
+            val blockLeft = w - leftPad - totalBlockW
+            val qrTop = (h - tileSize) * 0.56f
 
+            canvas.drawText("LPMS", blockLeft + totalBlockW / 2f, qrTop - h * 0.09f, brandPaint)
+
+            // Left tile: Contact QR
+            val leftQrX = blockLeft + tilePad
+            canvas.drawRoundRect(
+                RectF(leftQrX - tilePad, qrTop - tilePad, leftQrX + tileSize + tilePad, qrTop + tileSize + tilePad),
+                h * 0.025f,
+                h * 0.025f,
+                qrBgPaint,
+            )
+            drawQrMatrix(canvas, qrMatrix, leftQrX, qrTop, tileSize)
+            canvas.drawText("Contact", leftQrX + tileSize / 2f, qrTop + tileSize + tilePad + h * 0.055f, scanPaint)
+
+            // Right tile: Payment QR
+            val rightQrX = leftQrX + tileSize + tilePad * 2 + gap
+            canvas.drawRoundRect(
+                RectF(rightQrX - tilePad, qrTop - tilePad, rightQrX + tileSize + tilePad, qrTop + tileSize + tilePad),
+                h * 0.025f,
+                h * 0.025f,
+                qrBgPaint,
+            )
+            canvas.drawBitmap(
+                paymentQrBitmap,
+                centerSquareRect(paymentQrBitmap),
+                RectF(rightQrX, qrTop, rightQrX + tileSize, qrTop + tileSize),
+                Paint(Paint.FILTER_BITMAP_FLAG),
+            )
+            canvas.drawText("Pay UPI", rightQrX + tileSize / 2f, qrTop + tileSize + tilePad + h * 0.055f, scanPaint)
+        } else {
+            val qrSize = h * 0.38f
+            val qrLeft = w - leftPad - qrSize
+            val qrTop = (h - qrSize) * 0.54f
+            val qrPad = h * 0.025f
+
+            canvas.drawText("LPMS", qrLeft + qrSize / 2f, qrTop - h * 0.07f, brandPaint)
+
+            canvas.drawRoundRect(
+                RectF(qrLeft - qrPad, qrTop - qrPad, qrLeft + qrSize + qrPad, qrTop + qrSize + qrPad),
+                h * 0.03f,
+                h * 0.03f,
+                qrBgPaint,
+            )
+
+            if (effectiveQrMode == CardQrMode.PAYMENT && paymentQrBitmap != null) {
+                canvas.drawBitmap(
+                    paymentQrBitmap,
+                    centerSquareRect(paymentQrBitmap),
+                    RectF(qrLeft, qrTop, qrLeft + qrSize, qrTop + qrSize),
+                    Paint(Paint.FILTER_BITMAP_FLAG),
+                )
+                canvas.drawText("Scan to Pay", qrLeft + qrSize / 2f, qrTop + qrSize + qrPad + h * 0.055f, scanPaint)
+            } else {
+                drawQrMatrix(canvas, qrMatrix, qrLeft, qrTop, qrSize)
+                canvas.drawText("Scan to save", qrLeft + qrSize / 2f, qrTop + qrSize + qrPad + h * 0.055f, scanPaint)
+            }
+        }
+
+        canvas.restore()
+    }
+
+    private fun drawQrMatrix(
+        canvas: Canvas,
+        qrMatrix: QrMatrix,
+        qrLeft: Float,
+        qrTop: Float,
+        qrSize: Float,
+    ) {
         val moduleSize = qrSize / qrMatrix.size.toFloat()
         val modulePaint = Paint().apply { color = Color.parseColor("#141B29") }
         for (r in 0 until qrMatrix.size) {
@@ -532,16 +780,6 @@ object BusinessCardExporter {
                 }
             }
         }
-
-        val scanPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = p.textMuted
-            textSize = h * 0.031f
-            typeface = Typeface.create(bodyFamily, Typeface.NORMAL)
-            textAlign = Paint.Align.CENTER
-        }
-        canvas.drawText("Scan to save", qrLeft + qrSize / 2f, qrTop + qrSize + qrPad + h * 0.055f, scanPaint)
-
-        canvas.restore()
     }
 
     private fun ellipsize(text: String, paint: Paint, maxWidth: Float): String {

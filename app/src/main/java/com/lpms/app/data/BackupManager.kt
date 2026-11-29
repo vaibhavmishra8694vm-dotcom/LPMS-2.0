@@ -31,6 +31,7 @@ object BackupManager {
         val notebooks = db.notebookDao().getAllOnce()
         val caseDocuments = db.caseDocumentDao().getAllOnce()
         val caseNotes = db.caseNoteDao().getAllOnce()
+        val drafts = db.draftDao().getAllOnce()
 
         val root = JSONObject().apply {
             put("app", "LPMS")
@@ -166,6 +167,23 @@ object BackupManager {
                     )
                 }
             })
+
+            put("drafts", JSONArray().apply {
+                drafts.forEach { d ->
+                    put(
+                        JSONObject().apply {
+                            put("id", d.id)
+                            put("title", d.title)
+                            put("body", d.body)
+                            put("templateType", d.templateType)
+                            put("caseId", d.caseId ?: JSONObject.NULL)
+                            put("useLetterhead", d.useLetterhead)
+                            put("createdAt", d.createdAt)
+                            put("updatedAt", d.updatedAt)
+                        }
+                    )
+                }
+            })
         }
 
         val backupDir = File(context.cacheDir, "backups").apply { mkdirs() }
@@ -205,9 +223,11 @@ object BackupManager {
         val notebooksArr = root.optJSONArray("notebooks") ?: JSONArray()
         val caseDocumentsArr = root.optJSONArray("caseDocuments") ?: JSONArray()
         val caseNotesArr = root.optJSONArray("caseNotes") ?: JSONArray()
+        val draftsArr = root.optJSONArray("drafts") ?: JSONArray()
         val profileObj = root.optJSONObject("profile")
 
         db.withTransaction {
+            db.draftDao().deleteAll()
             db.caseDocumentDao().deleteAll()
             db.caseNoteDao().deleteAll()
             db.diaryDao().deleteAllHearings()
@@ -347,6 +367,22 @@ object BackupManager {
                     )
                 )
             }
+
+            for (i in 0 until draftsArr.length()) {
+                val obj = draftsArr.getJSONObject(i)
+                db.draftDao().insert(
+                    Draft(
+                        id = obj.optLong("id", 0L),
+                        title = obj.optString("title", "Untitled Draft"),
+                        body = obj.optString("body"),
+                        templateType = obj.optString("templateType", DraftTemplateType.BLANK),
+                        caseId = if (obj.isNull("caseId")) null else obj.optLong("caseId"),
+                        useLetterhead = obj.optBoolean("useLetterhead", false),
+                        createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
+                        updatedAt = obj.optLong("updatedAt", System.currentTimeMillis()),
+                    )
+                )
+            }
         }
 
         BackupSummary(
@@ -362,6 +398,7 @@ object BackupManager {
         db.withTransaction {
             db.chunkDao().deleteAll()
             db.sourceDao().deleteAll()
+            db.draftDao().deleteAll()
             db.caseDocumentDao().deleteAll()
             db.caseNoteDao().deleteAll()
             db.diaryDao().deleteAllHearings()

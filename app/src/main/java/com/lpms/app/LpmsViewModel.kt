@@ -20,6 +20,11 @@ class LpmsViewModel : ViewModel() {
         _selectedTab.value = tab
     }
 
+    fun openTab(tab: MainTab) {
+        _selectedTab.value = tab
+        _backStack.value = listOf(Screen.Home)
+    }
+
     fun navigateTo(screen: Screen) {
         _backStack.update { stack ->
             if (stack.lastOrNull() == screen) {

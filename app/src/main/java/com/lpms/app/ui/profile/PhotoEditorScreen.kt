@@ -103,13 +103,18 @@ fun PhotoEditorScreen(
     onSaved: (String) -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    cropOnlySquare: Boolean = false,
+    titleRes: Int = R.string.photo_editor_title,
+    onSaveBitmap: ((Bitmap) -> String?)? = null,
 ) {
     BackHandler(onBack = onCancel)
 
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    var cropMode by remember { mutableStateOf(PhotoCropMode.CIRCLE) }
+    var cropMode by remember(cropOnlySquare) {
+        mutableStateOf(if (cropOnlySquare) PhotoCropMode.SQUARE else PhotoCropMode.CIRCLE)
+    }
     var rotationDegrees by remember { mutableIntStateOf(0) }
     var flippedHorizontal by remember { mutableStateOf(false) }
     var scale by remember { mutableFloatStateOf(1f) }
@@ -142,7 +147,7 @@ fun PhotoEditorScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = stringResource(R.string.photo_editor_title),
+                        text = stringResource(titleRes),
                         style = MaterialTheme.typography.titleLarge,
                         color = Color.White,
                     )
@@ -191,17 +196,22 @@ fun PhotoEditorScreen(
                                 val savedPath = withContext(Dispatchers.IO) {
                                     val rendered = renderEditedBitmap(
                                         source = sourceBitmap,
-                                        cropMode = cropMode,
+                                        cropMode = if (cropOnlySquare) PhotoCropMode.SQUARE else cropMode,
                                         rotationDegrees = rotationDegrees,
-                                        flippedHorizontal = flippedHorizontal,
+                                        flippedHorizontal = if (cropOnlySquare) false else flippedHorizontal,
                                         scale = scale,
                                         offsetX = offsetX,
                                         offsetY = offsetY,
                                         viewportSize = viewportSize,
-                                        brightness = brightness,
-                                        contrast = contrast,
+                                        brightness = if (cropOnlySquare) 0f else brightness,
+                                        contrast = if (cropOnlySquare) 1f else contrast,
+                                        maxOut = if (cropOnlySquare) 1024f else 720f,
                                     )
-                                    val path = BusinessCardExporter.saveEditedProfileBitmap(context, rendered)
+                                    val path = if (onSaveBitmap != null) {
+                                        onSaveBitmap(rendered)
+                                    } else {
+                                        BusinessCardExporter.saveEditedProfileBitmap(context, rendered)
+                                    }
                                     rendered.recycle()
                                     path
                                 }
@@ -337,110 +347,137 @@ fun PhotoEditorScreen(
                         .padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    // Crop mode pills (Free / 1:1 / Circle)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    ) {
-                        PhotoCropMode.entries.forEach { mode ->
-                            val selected = cropMode == mode
-                            Surface(
-                                onClick = { cropMode = mode },
-                                shape = PillShape,
-                                color = if (selected) Color.White else Color(0xFF262932),
-                                modifier = Modifier.testTag("crop_mode_${mode.name.lowercase()}"),
-                            ) {
-                                Text(
-                                    text = mode.label,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    ),
-                                    color = if (selected) Color(0xFF14161A) else Color(0xFFD5D9E2),
-                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
-                                )
+                    if (cropOnlySquare) {
+                        Text(
+                            text = stringResource(R.string.payment_qr_crop_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFD5D9E2),
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                        ) {
+                            EditorActionButton(
+                                icon = Icons.AutoMirrored.Rounded.RotateLeft,
+                                label = stringResource(R.string.photo_rotate_left),
+                                testTag = "photo_rotate_left",
+                                onClick = { rotationDegrees = (rotationDegrees - 90) % 360 },
+                            )
+                            EditorActionButton(
+                                icon = Icons.AutoMirrored.Rounded.RotateRight,
+                                label = stringResource(R.string.photo_rotate_right),
+                                testTag = "photo_rotate_right",
+                                onClick = { rotationDegrees = (rotationDegrees + 90) % 360 },
+                            )
+                        }
+                    } else {
+                        // Crop mode pills (Free / 1:1 / Circle)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        ) {
+                            PhotoCropMode.entries.forEach { mode ->
+                                val selected = cropMode == mode
+                                Surface(
+                                    onClick = { cropMode = mode },
+                                    shape = PillShape,
+                                    color = if (selected) Color.White else Color(0xFF262932),
+                                    modifier = Modifier.testTag("crop_mode_${mode.name.lowercase()}"),
+                                ) {
+                                    Text(
+                                        text = mode.label,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        ),
+                                        color = if (selected) Color(0xFF14161A) else Color(0xFFD5D9E2),
+                                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    // Transform buttons: Rotate Left, Rotate Right, Flip Horizontal
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                    ) {
-                        EditorActionButton(
-                            icon = Icons.AutoMirrored.Rounded.RotateLeft,
-                            label = stringResource(R.string.photo_rotate_left),
-                            testTag = "photo_rotate_left",
-                            onClick = { rotationDegrees = (rotationDegrees - 90) % 360 },
-                        )
-                        EditorActionButton(
-                            icon = Icons.AutoMirrored.Rounded.RotateRight,
-                            label = stringResource(R.string.photo_rotate_right),
-                            testTag = "photo_rotate_right",
-                            onClick = { rotationDegrees = (rotationDegrees + 90) % 360 },
-                        )
-                        EditorActionButton(
-                            icon = Icons.Rounded.Flip,
-                            label = stringResource(R.string.photo_flip_horizontal),
-                            testTag = "photo_flip_horizontal",
-                            onClick = { flippedHorizontal = !flippedHorizontal },
-                        )
-                    }
+                        // Transform buttons: Rotate Left, Rotate Right, Flip Horizontal
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                        ) {
+                            EditorActionButton(
+                                icon = Icons.AutoMirrored.Rounded.RotateLeft,
+                                label = stringResource(R.string.photo_rotate_left),
+                                testTag = "photo_rotate_left",
+                                onClick = { rotationDegrees = (rotationDegrees - 90) % 360 },
+                            )
+                            EditorActionButton(
+                                icon = Icons.AutoMirrored.Rounded.RotateRight,
+                                label = stringResource(R.string.photo_rotate_right),
+                                testTag = "photo_rotate_right",
+                                onClick = { rotationDegrees = (rotationDegrees + 90) % 360 },
+                            )
+                            EditorActionButton(
+                                icon = Icons.Rounded.Flip,
+                                label = stringResource(R.string.photo_flip_horizontal),
+                                testTag = "photo_flip_horizontal",
+                                onClick = { flippedHorizontal = !flippedHorizontal },
+                            )
+                        }
 
-                    // Brightness slider
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Brightness6,
-                            contentDescription = stringResource(R.string.photo_brightness),
-                            tint = Color(0xFFD5D9E2),
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.photo_brightness),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFFD5D9E2),
-                            modifier = Modifier.width(72.dp),
-                        )
-                        Slider(
-                            value = brightness,
-                            onValueChange = { brightness = it },
-                            valueRange = -80f..80f,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("photo_brightness_slider"),
-                        )
-                    }
+                        // Brightness slider
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Brightness6,
+                                contentDescription = stringResource(R.string.photo_brightness),
+                                tint = Color(0xFFD5D9E2),
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.photo_brightness),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFFD5D9E2),
+                                modifier = Modifier.width(72.dp),
+                            )
+                            Slider(
+                                value = brightness,
+                                onValueChange = { brightness = it },
+                                valueRange = -80f..80f,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("photo_brightness_slider"),
+                            )
+                        }
 
-                    // Contrast slider
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Contrast,
-                            contentDescription = stringResource(R.string.photo_contrast),
-                            tint = Color(0xFFD5D9E2),
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.photo_contrast),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFFD5D9E2),
-                            modifier = Modifier.width(72.dp),
-                        )
-                        Slider(
-                            value = contrast,
-                            onValueChange = { contrast = it },
-                            valueRange = 0.5f..1.8f,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("photo_contrast_slider"),
-                        )
+                        // Contrast slider
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Contrast,
+                                contentDescription = stringResource(R.string.photo_contrast),
+                                tint = Color(0xFFD5D9E2),
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.photo_contrast),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFFD5D9E2),
+                                modifier = Modifier.width(72.dp),
+                            )
+                            Slider(
+                                value = contrast,
+                                onValueChange = { contrast = it },
+                                valueRange = 0.5f..1.8f,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("photo_contrast_slider"),
+                            )
+                        }
                     }
                 }
             }
@@ -507,13 +544,13 @@ private fun renderEditedBitmap(
     viewportSize: IntSize,
     brightness: Float,
     contrast: Float,
+    maxOut: Float = 720f,
 ): Bitmap {
     val vw = viewportSize.width.coerceAtLeast(1).toFloat()
     val vh = viewportSize.height.coerceAtLeast(1).toFloat()
     val cropRect = computeCropRect(vw, vh, cropMode)
 
-    // Output resolution capped cleanly to 720px on the longest edge
-    val maxOut = 720f
+    // Output resolution capped cleanly to maxOut px on the longest edge
     val outScale = maxOut / maxOf(cropRect.width, cropRect.height).coerceAtLeast(1f)
     val outW = (cropRect.width * outScale).roundToInt().coerceAtLeast(64)
     val outH = (cropRect.height * outScale).roundToInt().coerceAtLeast(64)

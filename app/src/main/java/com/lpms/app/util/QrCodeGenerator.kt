@@ -1,6 +1,11 @@
 package com.lpms.app.util
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import com.lpms.app.data.AdvocateProfileEntity
+import java.net.URLEncoder
 
 data class QrMatrix(
     val size: Int,
@@ -10,6 +15,58 @@ data class QrMatrix(
 }
 
 object QrCodeGenerator {
+
+    private val UPI_ID_REGEX = Regex("^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9.-]{2,}$")
+
+    fun isValidUpiId(upiId: String): Boolean {
+        val trimmed = upiId.trim()
+        return trimmed.isNotEmpty() && UPI_ID_REGEX.matches(trimmed)
+    }
+
+    fun buildUpiUri(upiId: String, payeeName: String): String {
+        val cleanPa = upiId.trim()
+        val cleanPn = payeeName.trim()
+        val sb = StringBuilder("upi://pay?pa=").append(cleanPa)
+        if (cleanPn.isNotEmpty()) {
+            val encodedName = URLEncoder.encode(cleanPn, "UTF-8").replace("+", "%20")
+            sb.append("&pn=").append(encodedName)
+        }
+        sb.append("&cu=INR")
+        return sb.toString()
+    }
+
+    /**
+     * Renders a QrMatrix onto a crisp square white-background Bitmap with standard quiet zone.
+     */
+    fun renderToBitmap(
+        matrix: QrMatrix,
+        sizePx: Int = 1024,
+        quietZoneModules: Int = 4,
+    ): Bitmap {
+        val count = matrix.size.coerceAtLeast(1)
+        val totalModules = count + quietZoneModules * 2
+        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.WHITE)
+
+        val cell = sizePx.toFloat() / totalModules.toFloat()
+        val paint = Paint().apply {
+            color = Color.BLACK
+            isAntiAlias = false
+            style = Paint.Style.FILL
+        }
+
+        for (r in 0 until count) {
+            for (c in 0 until count) {
+                if (matrix.get(r, c)) {
+                    val left = (c + quietZoneModules) * cell
+                    val top = (r + quietZoneModules) * cell
+                    canvas.drawRect(left, top, left + cell + 0.5f, top + cell + 0.5f, paint)
+                }
+            }
+        }
+        return bitmap
+    }
 
     fun buildVCard(profile: AdvocateProfileEntity): String {
         val sb = StringBuilder()

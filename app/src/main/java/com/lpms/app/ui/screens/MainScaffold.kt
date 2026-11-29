@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Menu
@@ -66,9 +67,12 @@ import com.example.ui.theme.AppTheme
 import com.example.ui.theme.PillShape
 import com.lpms.app.data.AdvocateProfileEntity
 import com.lpms.app.data.LpmsSettings
+import com.lpms.app.data.PaymentQrConfig
 import com.lpms.app.navigation.MainTab
 import com.lpms.app.ui.cases.CaseFilesScreen
 import com.lpms.app.ui.cases.CaseViewModel
+import com.lpms.app.ui.drafts.DraftViewModel
+import com.lpms.app.ui.drafts.DraftsScreen
 import com.lpms.app.ui.research.NotebookViewModel
 import com.lpms.app.ui.research.ResearchScreen
 import com.lpms.app.util.BusinessCardExporter
@@ -79,8 +83,10 @@ fun MainScaffold(
     selectedTab: MainTab,
     onSelectTab: (MainTab) -> Unit,
     profile: AdvocateProfileEntity?,
+    paymentQr: PaymentQrConfig = PaymentQrConfig(),
     settings: LpmsSettings = LpmsSettings(),
     caseViewModel: CaseViewModel,
+    draftViewModel: DraftViewModel,
     notebookViewModel: NotebookViewModel,
     onOpenDrawer: () -> Unit,
     onCompleteProfileClick: () -> Unit,
@@ -90,15 +96,18 @@ fun MainScaffold(
     onClientsClick: () -> Unit,
     onOpenCaseDetail: (Long) -> Unit,
     onOpenClientDetail: (Long) -> Unit,
+    onOpenDraft: (Long) -> Unit,
     onOpenNotebook: (Long) -> Unit,
     homeScrollState: androidx.compose.foundation.ScrollState = rememberScrollState(),
     caseFilesListState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
+    draftsListState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     researchListState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     isDrawerOpen: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val moduleColors = AppTheme.moduleColors
     var showAddCaseFileSheet by remember { mutableStateOf(false) }
+    var showNewDraftSheet by remember { mutableStateOf(false) }
 
     BackHandler(enabled = selectedTab != MainTab.HOME && !isDrawerOpen) {
         onSelectTab(MainTab.HOME)
@@ -138,6 +147,7 @@ fun MainScaffold(
                                 )
                             }
                         }
+                        MainTab.DRAFTS -> Unit
                         MainTab.RESEARCH -> Unit
                     }
                 },
@@ -171,34 +181,66 @@ fun MainScaffold(
             )
         },
         floatingActionButton = {
-            AnimatedVisibility(
-                visible = selectedTab == MainTab.CASE_FILES,
-                enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.9f, animationSpec = tween(180)),
-                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.9f, animationSpec = tween(140)),
-            ) {
-                ExtendedFloatingActionButton(
-                    onClick = { showAddCaseFileSheet = true },
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = null,
-                        )
-                    },
-                    text = {
-                        Text(
-                            text = stringResource(R.string.case_files_add_file),
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        )
-                    },
-                    shape = PillShape,
-                    containerColor = moduleColors.caseFiles.content,
-                    contentColor = moduleColors.caseFiles.onAccent,
-                    elevation = FloatingActionButtonDefaults.elevation(
-                        defaultElevation = 0.dp,
-                        pressedElevation = 1.dp,
-                    ),
-                    modifier = Modifier.testTag("add_file_fab"),
-                )
+            Box {
+                AnimatedVisibility(
+                    visible = selectedTab == MainTab.CASE_FILES,
+                    enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.9f, animationSpec = tween(180)),
+                    exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.9f, animationSpec = tween(140)),
+                ) {
+                    ExtendedFloatingActionButton(
+                        onClick = { showAddCaseFileSheet = true },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = stringResource(R.string.case_files_add_file),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                        },
+                        shape = PillShape,
+                        containerColor = moduleColors.caseFiles.content,
+                        contentColor = moduleColors.caseFiles.onAccent,
+                        elevation = FloatingActionButtonDefaults.elevation(
+                            defaultElevation = 0.dp,
+                            pressedElevation = 1.dp,
+                        ),
+                        modifier = Modifier.testTag("add_file_fab"),
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = selectedTab == MainTab.DRAFTS,
+                    enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.9f, animationSpec = tween(180)),
+                    exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.9f, animationSpec = tween(140)),
+                ) {
+                    ExtendedFloatingActionButton(
+                        onClick = { showNewDraftSheet = true },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = stringResource(R.string.drafts_new_button),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                        },
+                        shape = PillShape,
+                        containerColor = moduleColors.drafts.content,
+                        contentColor = moduleColors.drafts.onAccent,
+                        elevation = FloatingActionButtonDefaults.elevation(
+                            defaultElevation = 0.dp,
+                            pressedElevation = 1.dp,
+                        ),
+                        modifier = Modifier.testTag("new_draft_fab"),
+                    )
+                }
             }
         },
         bottomBar = {
@@ -213,6 +255,7 @@ fun MainScaffold(
                 ) {
                     val isHome = selectedTab == MainTab.HOME
                     val isCaseFiles = selectedTab == MainTab.CASE_FILES
+                    val isDrafts = selectedTab == MainTab.DRAFTS
                     val isResearch = selectedTab == MainTab.RESEARCH
                     val unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -271,6 +314,33 @@ fun MainScaffold(
                     )
 
                     NavigationBarItem(
+                        selected = isDrafts,
+                        onClick = { onSelectTab(MainTab.DRAFTS) },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Rounded.EditNote,
+                                contentDescription = stringResource(R.string.nav_drafts),
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.nav_drafts),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (isDrafts) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                            )
+                        },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = moduleColors.drafts.content,
+                            selectedTextColor = moduleColors.drafts.content,
+                            indicatorColor = moduleColors.drafts.container,
+                            unselectedIconColor = unselectedColor,
+                            unselectedTextColor = unselectedColor,
+                        ),
+                        modifier = Modifier.testTag("nav_tab_drafts"),
+                    )
+
+                    NavigationBarItem(
                         selected = isResearch,
                         onClick = { onSelectTab(MainTab.RESEARCH) },
                         icon = {
@@ -315,6 +385,8 @@ fun MainScaffold(
                 MainTab.HOME -> HomeScreen(
                     profile = profile,
                     caseViewModel = caseViewModel,
+                    draftViewModel = draftViewModel,
+                    paymentQr = paymentQr,
                     onCompleteProfileClick = onCompleteProfileClick,
                     onEditCardClick = onEditCardClick,
                     onCaseDiaryClick = onCaseDiaryClick,
@@ -322,6 +394,7 @@ fun MainScaffold(
                     onClientsClick = onClientsClick,
                     onOpenCaseDetail = onOpenCaseDetail,
                     onOpenClientDetail = onOpenClientDetail,
+                    onOpenDraft = onOpenDraft,
                     showDisposedInSearch = settings.showDisposedInSearch,
                     scrollState = homeScrollState,
                 )
@@ -335,6 +408,14 @@ fun MainScaffold(
                     defaultCourt = settings.defaultCourt,
                     defaultCaseType = settings.defaultCaseType,
                     listState = caseFilesListState,
+                )
+
+                MainTab.DRAFTS -> DraftsScreen(
+                    draftViewModel = draftViewModel,
+                    onOpenDraft = onOpenDraft,
+                    showNewDraftSheet = showNewDraftSheet,
+                    onDismissNewDraftSheet = { showNewDraftSheet = false },
+                    listState = draftsListState,
                 )
 
                 MainTab.RESEARCH -> ResearchScreen(

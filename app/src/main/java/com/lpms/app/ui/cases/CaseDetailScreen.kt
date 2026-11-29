@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.Gavel
@@ -87,6 +88,8 @@ import com.lpms.app.data.DiaryDate
 import com.lpms.app.data.HearingEntity
 import com.lpms.app.ui.components.lpmsTonalTextFieldColors
 import com.lpms.app.ui.diary.DiaryCalendarDialog
+import com.lpms.app.ui.drafts.DraftViewModel
+import com.lpms.app.ui.drafts.NewDraftSheet
 import com.lpms.app.util.ContactActions
 import kotlinx.coroutines.launch
 
@@ -95,9 +98,12 @@ import kotlinx.coroutines.launch
 fun CaseDetailScreen(
     caseId: Long,
     caseViewModel: CaseViewModel,
+    draftViewModel: DraftViewModel,
     onNavigateBack: () -> Unit,
     onOpenClientDetail: (Long) -> Unit,
     onOpenDiaryDate: (String) -> Unit,
+    onOpenDraftsForCase: (Long) -> Unit,
+    onOpenDraft: (Long) -> Unit,
     isDrawerOpen: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -108,6 +114,7 @@ fun CaseDetailScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val moduleColors = AppTheme.moduleColors
     val tealColors = moduleColors.caseFiles
+    val draftColors = moduleColors.drafts
     val clientColors = moduleColors.clients
     val activeStatus = moduleColors.statusActive
     val disposedStatus = moduleColors.statusDisposed
@@ -116,6 +123,7 @@ fun CaseDetailScreen(
     val detailFlow = remember(caseId) { caseViewModel.observeCaseDetail(caseId) }
     val detail by detailFlow.collectAsStateWithLifecycle(initialValue = null)
     val clients by caseViewModel.allClients.collectAsStateWithLifecycle()
+    val allCases by caseViewModel.allCaseItems.collectAsStateWithLifecycle()
     val datesWithCases by caseViewModel.datesWithCases.collectAsStateWithLifecycle()
 
     LaunchedEffect(caseViewModel) {
@@ -127,6 +135,7 @@ fun CaseDetailScreen(
     var showEditSheet by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showAddHearingDialog by remember { mutableStateOf(false) }
+    var showNewDraftSheet by remember { mutableStateOf(false) }
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 4 })
 
@@ -596,6 +605,82 @@ fun CaseDetailScreen(
                         }
                     }
                     }
+
+                    // Drafts (N) + New draft card
+                    item(key = "case_drafts_card") {
+                        Card(
+                            onClick = { onOpenDraftsForCase(caseId) },
+                            shape = CardCornerShape,
+                            colors = CardDefaults.cardColors(containerColor = moduleColors.tonalCardBg),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("case_detail_drafts_card"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(draftColors.container),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.EditNote,
+                                        contentDescription = null,
+                                        tint = draftColors.content,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.width(12.dp))
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.case_detail_drafts_count, current.drafts.size),
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.case_detail_drafts_hint),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                FilledTonalButton(
+                                    onClick = { showNewDraftSheet = true },
+                                    shape = PillShape,
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = draftColors.container,
+                                        contentColor = draftColors.content,
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 40.dp)
+                                        .testTag("case_detail_new_draft_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = stringResource(R.string.drafts_new_button),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    )
+                                }
+                            }
+                        }
+                    }
                     }
 
                     1 -> LazyColumn(
@@ -729,12 +814,23 @@ fun CaseDetailScreen(
                 val baseMsg = stringResource(R.string.case_delete_all_hearings_message)
                 val docCount = detail?.documents?.size ?: 0
                 val noteCount = detail?.notes?.size ?: 0
-                val fullMsg = if (docCount > 0 || noteCount > 0) {
-                    "${stringResource(R.string.case_delete_with_counts_prefix, docCount, noteCount)}\n\n$baseMsg"
-                } else {
-                    baseMsg
+                val draftCount = detail?.drafts?.size ?: 0
+                val parts = buildList {
+                    if (docCount > 0 || noteCount > 0) {
+                        add(stringResource(R.string.case_delete_with_counts_prefix, docCount, noteCount))
+                    }
+                    add(baseMsg)
+                    if (draftCount > 0) {
+                        add(
+                            if (draftCount == 1) {
+                                stringResource(R.string.case_delete_drafts_kept_singular)
+                            } else {
+                                stringResource(R.string.case_delete_drafts_kept_plural, draftCount)
+                            }
+                        )
+                    }
                 }
-                Text(fullMsg)
+                Text(parts.joinToString("\n\n"))
             },
             confirmButton = {
                 TextButton(
@@ -770,6 +866,25 @@ fun CaseDetailScreen(
                 showAddHearingDialog = false
             },
             onDismiss = { showAddHearingDialog = false },
+        )
+    }
+
+    if (showNewDraftSheet) {
+        NewDraftSheet(
+            cases = allCases,
+            preselectedCaseId = caseId,
+            onCreateDraft = { templateType, customTitle, selectedCaseId ->
+                showNewDraftSheet = false
+                coroutineScope.launch {
+                    val newDraftId = draftViewModel.createDraftFromTemplate(
+                        templateType = templateType,
+                        customTitle = customTitle,
+                        caseId = selectedCaseId,
+                    )
+                    onOpenDraft(newDraftId)
+                }
+            },
+            onDismiss = { showNewDraftSheet = false },
         )
     }
 }
