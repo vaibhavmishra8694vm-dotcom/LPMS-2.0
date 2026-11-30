@@ -11,9 +11,14 @@ import com.lpms.app.data.CaseDocument
 import com.lpms.app.data.CaseDocumentType
 import com.lpms.app.data.CaseListItem
 import com.lpms.app.data.CaseNote
+import com.lpms.app.data.CaseNotebookLink
+import com.lpms.app.data.CaseNotebookStatus
+import com.lpms.app.data.CaseResearchLinker
 import com.lpms.app.data.ClientEntity
 import com.lpms.app.data.DocumentFileStore
 import com.lpms.app.data.LpmsRepository
+import com.lpms.app.data.Notebook
+import com.lpms.app.data.NotebookRepository
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -66,8 +71,15 @@ data class CaseFilesUiState(
         get() = currentCases.isEmpty() && disposedCases.isEmpty()
 }
 
+data class ResearchSnackbarEvent(
+    val message: String,
+    val openNotebookId: Long? = null,
+)
+
 class CaseViewModel(
     private val repository: LpmsRepository,
+    private val caseResearchLinker: CaseResearchLinker,
+    private val notebookRepository: NotebookRepository,
 ) : ViewModel() {
 
     init {
@@ -109,6 +121,26 @@ class CaseViewModel(
 
     private val _documentEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val documentEvents: SharedFlow<String> = _documentEvents.asSharedFlow()
+
+    private val _isResearchSyncing = MutableStateFlow(false)
+    val isResearchSyncing: StateFlow<Boolean> = _isResearchSyncing.asStateFlow()
+
+    private val _researchEvents = MutableSharedFlow<ResearchSnackbarEvent>(extraBufferCapacity = 8)
+    val researchEvents: SharedFlow<ResearchSnackbarEvent> = _researchEvents.asSharedFlow()
+
+    val allNotebooks: StateFlow<List<Notebook>> = notebookRepository.observeNotebooks()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    val allCaseNotebookLinks: StateFlow<Map<Long, CaseNotebookLink>> = caseResearchLinker.allLinksFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyMap(),
+        )
 
     val allCaseItems: StateFlow<List<CaseListItem>> = allCaseItemsFlow
         .stateIn(
@@ -255,6 +287,10 @@ class CaseViewModel(
         return repository.observeCaseDetail(caseId)
     }
 
+    fun observeCaseNotebookStatus(caseId: Long): Flow<CaseNotebookStatus> {
+        return caseResearchLinker.observeCaseNotebookStatus(caseId)
+    }
+
     suspend fun getCaseDetailOnce(caseId: Long): CaseDetailData? {
         return repository.getCaseDetailOnce(caseId)
     }
@@ -310,10 +346,136 @@ class CaseViewModel(
         }
     }
 
-    fun deleteCase(caseId: Long, onDeleted: () -> Unit = {}) {
+    fun deleteCase(
+        caseId: Long,
+        alsoDeleteNotebook: Boolean = false,
+        onDeleted: () -> Unit = {},
+    ) {
         viewModelScope.launch {
+            caseResearchLinker.onCaseDeleted(caseId = caseId, alsoDeleteNotebook = alsoDeleteNotebook)
             repository.deleteCase(caseId)
             onDeleted()
+        }
+    }
+
+    fun createCaseResearchNotebook(
+        context: Context,
+        caseId: Long,
+        onOpenNotebook: (Long) -> Unit,
+    ) {
+        if (_isResearchSyncing.value) return
+        val appCtx = context.applicationContext
+        viewModelScope.launch {
+            _isResearchSyncing.value = true
+            try {
+                val result = caseResearchLinker.createOrSyncCaseNotebook(caseId)
+                if (result.errorMessage != null) {
+                    _researchEvents.tryEmit(ResearchSnackbarEvent(result.errorMessage))
+                } else {
+                    if (result.skippedDocumentTitles.isNotEmpty()) {
+                        val skipped = result.skippedDocumentTitles.joinToString(", ")
+                        _researchEvents.tryEmit(
+                            ResearchSnackbarEvent(
+                                appCtx.getString(R.string.case_research_skipped_files, skipped),
+                            ),
+                        )
+                    }
+                    if (result.notebookId > 0L) {
+                        onOpenNotebook(result.notebookId)
+                    }
+                }
+            } finally {
+                _isResearchSyncing.value = false
+            }
+        }
+    }
+
+    fun syncCaseResearchNotebook(
+        context: Context,
+        caseId: Long,
+    ) {
+        if (_isResearchSyncing.value) return
+        val appCtx = context.applicationContext
+        viewModelScope.launch {
+            _isResearchSyncing.value = true
+            try {
+                val result = caseResearchLinker.syncExistingCaseNotebook(caseId)
+                if (result.errorMessage != null) {
+                    _researchEvents.tryEmit(ResearchSnackbarEvent(result.errorMessage))
+                } else {
+                    val base = if (result.addedDocumentCount > 0 || result.addedNoteCount > 0) {
+                        appCtx.getString(
+                            R.string.case_research_synced_summary,
+                            result.addedDocumentCount,
+                            result.addedNoteCount,
+                        )
+                    } else {
+                        appCtx.getString(R.string.case_research_summary_refreshed)
+                    }
+                    val fullMsg = if (result.skippedDocumentTitles.isNotEmpty()) {
+                        val skipped = result.skippedDocumentTitles.joinToString(", ")
+                        "$base · ${appCtx.getString(R.string.case_research_skipped_files, skipped)}"
+                    } else {
+                        base
+                    }
+                    _researchEvents.tryEmit(ResearchSnackbarEvent(fullMsg))
+                }
+            } finally {
+                _isResearchSyncing.value = false
+            }
+        }
+    }
+
+    fun sendDocumentToResearch(
+        context: Context,
+        document: CaseDocument,
+        targetNotebookId: Long? = null,
+        createForCaseId: Long? = null,
+        newNotebookTitle: String? = null,
+    ) {
+        val appCtx = context.applicationContext
+        viewModelScope.launch {
+            _isResearchSyncing.value = true
+            try {
+                val result = caseResearchLinker.sendSingleDocumentToNotebook(
+                    document = document,
+                    targetNotebookId = targetNotebookId,
+                    createForCaseId = createForCaseId,
+                    newNotebookTitle = newNotebookTitle,
+                )
+                when {
+                    result.unsupportedTitle != null -> {
+                        _researchEvents.tryEmit(
+                            ResearchSnackbarEvent(
+                                appCtx.getString(
+                                    R.string.send_research_unsupported_error,
+                                    result.unsupportedTitle,
+                                ),
+                            ),
+                        )
+                    }
+                    result.success && result.notebookId != null -> {
+                        _researchEvents.tryEmit(
+                            ResearchSnackbarEvent(
+                                message = appCtx.getString(
+                                    R.string.send_research_added_snackbar,
+                                    result.notebookTitle,
+                                ),
+                                openNotebookId = result.notebookId,
+                            ),
+                        )
+                    }
+                    else -> {
+                        _researchEvents.tryEmit(
+                            ResearchSnackbarEvent(
+                                result.errorMessage ?: appCtx.getString(R.string.case_doc_import_failed),
+                            ),
+                        )
+                    }
+                }
+            } finally {
+                _isResearchSyncing.value = false
+            }
         }
     }
 
@@ -639,7 +801,11 @@ class CaseViewModel(
             return object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return CaseViewModel(LpmsRepository.getInstance(appContext)) as T
+                    return CaseViewModel(
+                        repository = LpmsRepository.getInstance(appContext),
+                        caseResearchLinker = CaseResearchLinker.getInstance(appContext),
+                        notebookRepository = NotebookRepository.getInstance(appContext),
+                    ) as T
                 }
             }
         }

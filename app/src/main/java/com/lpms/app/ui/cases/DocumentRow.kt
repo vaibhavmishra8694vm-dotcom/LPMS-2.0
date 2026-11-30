@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Article
 import androidx.compose.material.icons.rounded.AssignmentInd
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
@@ -73,6 +74,7 @@ fun DocumentRow(
     onRename: () -> Unit,
     onChangeType: () -> Unit,
     onEditNote: () -> Unit,
+    onSendToResearch: () -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
@@ -251,6 +253,17 @@ fun DocumentRow(
                             menuExpanded = false
                             onEditNote()
                         },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.case_doc_menu_send_research)) },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.AutoStories, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onSendToResearch()
+                        },
+                        modifier = Modifier.testTag("case_document_send_research_${document.id}"),
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.case_doc_menu_share)) },

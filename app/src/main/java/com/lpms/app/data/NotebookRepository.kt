@@ -60,6 +60,7 @@ class NotebookRepository(
                     notebookDao = LpmsDatabase.getInstance(appContext).notebookDao(),
                     onBeforeDeleteNotebook = { notebookId ->
                         SourceRepository.getInstance(appContext).deleteAllSourcesForNotebook(notebookId)
+                        CaseResearchLinker.getInstance(appContext).onNotebookDeleted(notebookId)
                     },
                 ).also { instance = it }
             }

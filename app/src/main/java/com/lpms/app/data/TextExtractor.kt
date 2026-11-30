@@ -159,6 +159,65 @@ object LocalSourceFileStorage {
         )
     }
 
+    fun copyLocalFileToInternalStorage(
+        context: Context,
+        sourceFile: File,
+        extension: String,
+        maxSizeBytes: Long,
+        displayName: String,
+    ): CopiedLocalFile {
+        if (!sourceFile.exists() || !sourceFile.isFile) {
+            throw IOException("Document file is missing on device.")
+        }
+        val fileLength = sourceFile.length()
+        if (fileLength > maxSizeBytes) {
+            throw FileTooLargeException(
+                if (maxSizeBytes == TextExtractionLimits.MAX_PDF_SIZE_BYTES) {
+                    TextExtractionLimits.PDF_TOO_LARGE_MESSAGE
+                } else {
+                    "File exceeds the maximum allowed size."
+                },
+            )
+        }
+
+        val dir = getSourcesDir(context)
+        val safeExt = extension.trimStart('.').ifBlank { "bin" }
+        val destFile = File(dir, "src_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.$safeExt")
+
+        var totalBytes = 0L
+        try {
+            sourceFile.inputStream().use { inStream ->
+                FileOutputStream(destFile).use { outStream ->
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        val read = inStream.read(buffer)
+                        if (read < 0) break
+                        totalBytes += read
+                        if (totalBytes > maxSizeBytes) {
+                            throw FileTooLargeException(
+                                if (maxSizeBytes == TextExtractionLimits.MAX_PDF_SIZE_BYTES) {
+                                    TextExtractionLimits.PDF_TOO_LARGE_MESSAGE
+                                } else {
+                                    "File exceeds the maximum allowed size."
+                                },
+                            )
+                        }
+                        outStream.write(buffer, 0, read)
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            destFile.delete()
+            throw t
+        }
+
+        return CopiedLocalFile(
+            file = destFile,
+            displayName = displayName,
+            sizeBytes = totalBytes,
+        )
+    }
+
     fun deleteFileIfManaged(context: Context, path: String?) {
         if (path.isNullOrBlank()) return
         val dir = getSourcesDir(context)

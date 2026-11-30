@@ -386,6 +386,7 @@ fun MainScaffold(
                     profile = profile,
                     caseViewModel = caseViewModel,
                     draftViewModel = draftViewModel,
+                    notebookViewModel = notebookViewModel,
                     paymentQr = paymentQr,
                     onCompleteProfileClick = onCompleteProfileClick,
                     onEditCardClick = onEditCardClick,
@@ -395,6 +396,7 @@ fun MainScaffold(
                     onOpenCaseDetail = onOpenCaseDetail,
                     onOpenClientDetail = onOpenClientDetail,
                     onOpenDraft = onOpenDraft,
+                    onOpenNotebook = onOpenNotebook,
                     showDisposedInSearch = settings.showDisposedInSearch,
                     scrollState = homeScrollState,
                 )

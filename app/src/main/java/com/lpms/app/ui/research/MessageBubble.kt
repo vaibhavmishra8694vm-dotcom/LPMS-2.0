@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -70,6 +71,7 @@ fun MessageBubble(
     onCopyAnswer: (ChatMessage.Assistant) -> Unit,
     onShareAnswer: (ChatMessage.Assistant) -> Unit,
     onSaveAsNote: (ChatMessage.Assistant) -> Unit,
+    onSaveToCaseNotes: ((ChatMessage.Assistant) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     when (message) {
@@ -84,6 +86,7 @@ fun MessageBubble(
             onCopyAnswer = { onCopyAnswer(message) },
             onShareAnswer = { onShareAnswer(message) },
             onSaveAsNote = { onSaveAsNote(message) },
+            onSaveToCaseNotes = onSaveToCaseNotes?.let { callback -> { callback(message) } },
             modifier = modifier,
         )
     }
@@ -133,6 +136,7 @@ private fun AssistantMessageBubble(
     onCopyAnswer: () -> Unit,
     onShareAnswer: () -> Unit,
     onSaveAsNote: () -> Unit,
+    onSaveToCaseNotes: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val moduleColors = AppTheme.moduleColors
@@ -368,6 +372,21 @@ private fun AssistantMessageBubble(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp),
                             )
+                        }
+                        if (onSaveToCaseNotes != null) {
+                            IconButton(
+                                onClick = onSaveToCaseNotes,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("chat_save_case_note_button_${message.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.BookmarkAdd,
+                                    contentDescription = stringResource(R.string.save_to_case_notes_action),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
                     IconButton(

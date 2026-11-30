@@ -25,9 +25,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,9 +40,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -65,6 +70,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.ui.theme.AppTheme
+import com.example.ui.theme.CardCornerShape
 import com.example.ui.theme.PillShape
 import com.lpms.app.data.NotebookEmojiMatcher
 import kotlinx.coroutines.launch
@@ -77,6 +83,7 @@ fun NotebookScreen(
     sourcesViewModel: SourcesViewModel,
     onOpenSourceViewer: (sourceId: Long, initialPage: Int?, initialQuery: String?) -> Unit,
     onNavigateBack: () -> Unit,
+    onOpenCaseDetail: (Long) -> Unit = {},
     isDrawerOpen: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -89,7 +96,16 @@ fun NotebookScreen(
     )
     val notebookFlow = remember(notebookId) { notebookViewModel.observeNotebook(notebookId) }
     val notebook by notebookFlow.collectAsStateWithLifecycle(initialValue = null)
-    val researchColors = AppTheme.moduleColors.research
+    val linkedCaseFlow = remember(notebookId) { notebookViewModel.observeLinkedCase(notebookId) }
+    val linkedCase by linkedCaseFlow.collectAsStateWithLifecycle(initialValue = null)
+    val offlineFlow = remember(notebookId) { notebookViewModel.observeIsNotebookOffline(notebookId) }
+    val isNotebookOffline by offlineFlow.collectAsStateWithLifecycle(initialValue = false)
+    val privacyWarnedIds by notebookViewModel.privacyWarnedNotebookIds.collectAsStateWithLifecycle()
+    val geminiSettings by notebookViewModel.geminiSettings.collectAsStateWithLifecycle()
+
+    val moduleColors = AppTheme.moduleColors
+    val researchColors = moduleColors.research
+    val caseColors = moduleColors.caseFiles
     val coroutineScope = rememberCoroutineScope()
 
     var menuExpanded by remember { mutableStateOf(false) }
@@ -175,6 +191,12 @@ fun NotebookScreen(
                                 onRename = { showRenameDialog = true },
                                 onChangeEmoji = { showEmojiPicker = true },
                                 onDelete = { showDeleteDialog = true },
+                                isOfflineOnly = isNotebookOffline,
+                                onToggleOfflineOnly = if (linkedCase != null || isNotebookOffline) {
+                                    { notebookViewModel.setNotebookOffline(notebookId, !isNotebookOffline) }
+                                } else {
+                                    null
+                                },
                             )
                         }
                     },
@@ -186,6 +208,81 @@ fun NotebookScreen(
                         actionIconContentColor = MaterialTheme.colorScheme.onSurface,
                     ),
                 )
+
+                val currentLinkedCase = linkedCase
+                if (currentLinkedCase != null || isNotebookOffline) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (currentLinkedCase != null) {
+                            val caseNumberLabel = currentLinkedCase.caseNumber.ifBlank {
+                                currentLinkedCase.displayParties.ifBlank { "Case" }
+                            }
+                            Surface(
+                                shape = PillShape,
+                                color = caseColors.container,
+                                tonalElevation = 0.dp,
+                                shadowElevation = 0.dp,
+                                modifier = Modifier
+                                    .clip(PillShape)
+                                    .clickable { onOpenCaseDetail(currentLinkedCase.id) }
+                                    .testTag("notebook_linked_case_chip"),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Folder,
+                                        contentDescription = null,
+                                        tint = caseColors.content,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.notebook_case_chip_format, caseNumberLabel),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = caseColors.content,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (isNotebookOffline) {
+                            Surface(
+                                shape = PillShape,
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                tonalElevation = 0.dp,
+                                shadowElevation = 0.dp,
+                                modifier = Modifier.testTag("notebook_offline_badge"),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.WifiOff,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.notebook_offline_badge),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
 
                 PrimaryTabRow(
                     selectedTabIndex = pagerState.currentPage,
@@ -250,12 +347,16 @@ fun NotebookScreen(
                     notebookId = notebookId,
                     chatViewModel = chatViewModel,
                     onOpenSourceViewer = onOpenSourceViewer,
+                    linkedCaseId = linkedCase?.id,
+                    isNotebookOffline = isNotebookOffline,
                 )
                 else -> StudioScreen(
                     notebookId = notebookId,
                     notebookTitle = notebook?.title ?: stringResource(R.string.research_untitled_notebook),
                     studioViewModel = studioViewModel,
                     onOpenSourceViewer = onOpenSourceViewer,
+                    linkedCaseId = linkedCase?.id,
+                    isNotebookOffline = isNotebookOffline,
                 )
             }
         }
@@ -291,6 +392,56 @@ fun NotebookScreen(
                 showDeleteDialog = false
                 notebookViewModel.deleteNotebook(currentNotebook.id) {
                     onNavigateBack()
+                }
+            },
+        )
+    }
+
+    val showPrivacyWarning = linkedCase != null &&
+        geminiSettings.isGeminiActive &&
+        !isNotebookOffline &&
+        notebookId !in privacyWarnedIds
+
+    if (showPrivacyWarning) {
+        AlertDialog(
+            onDismissRequest = { notebookViewModel.markPrivacyWarningShown(notebookId) },
+            shape = CardCornerShape,
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = stringResource(R.string.notebook_privacy_dialog_title),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.notebook_privacy_dialog_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        notebookViewModel.setNotebookOffline(notebookId, true)
+                        notebookViewModel.markPrivacyWarningShown(notebookId)
+                    },
+                    shape = PillShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = researchColors.content,
+                        contentColor = researchColors.onAccent,
+                    ),
+                    modifier = Modifier.testTag("notebook_privacy_use_offline_button"),
+                ) {
+                    Text(stringResource(R.string.notebook_privacy_use_offline))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { notebookViewModel.markPrivacyWarningShown(notebookId) },
+                    modifier = Modifier.testTag("notebook_privacy_continue_button"),
+                ) {
+                    Text(stringResource(R.string.notebook_privacy_continue))
                 }
             },
         )

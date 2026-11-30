@@ -33,6 +33,8 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -102,6 +104,7 @@ fun CaseFilesScreen(
     val availableCourts by caseViewModel.availableCourts.collectAsStateWithLifecycle()
     val clients by caseViewModel.allClients.collectAsStateWithLifecycle()
     val datesWithCases by caseViewModel.datesWithCases.collectAsStateWithLifecycle()
+    val caseNotebookLinks by caseViewModel.allCaseNotebookLinks.collectAsStateWithLifecycle()
 
     var showFilterSheet by remember { mutableStateOf(false) }
     var editingDetail by remember { mutableStateOf<CaseDetailData?>(null) }
@@ -374,6 +377,9 @@ fun CaseFilesScreen(
     }
 
     deletingItem?.let { itemToDelete ->
+        val hasLinkedNotebook = caseNotebookLinks.containsKey(itemToDelete.caseEntity.id)
+        var alsoDeleteNotebook by remember(itemToDelete.caseEntity.id) { mutableStateOf(false) }
+
         AlertDialog(
             onDismissRequest = { deletingItem = null },
             shape = CardCornerShape,
@@ -404,18 +410,50 @@ fun CaseFilesScreen(
                         )
                     }
                 }
-                Text(
-                    text = parts.joinToString("\n\n"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = parts.joinToString("\n\n"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (hasLinkedNotebook) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { alsoDeleteNotebook = !alsoDeleteNotebook }
+                                .padding(vertical = 4.dp)
+                                .testTag("delete_case_also_notebook_checkbox_row"),
+                        ) {
+                            Checkbox(
+                                checked = alsoDeleteNotebook,
+                                onCheckedChange = { alsoDeleteNotebook = it },
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = moduleColors.destructive.content,
+                                ),
+                                modifier = Modifier.testTag("delete_case_also_notebook_checkbox"),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.case_delete_also_notebook),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
                         val idToDelete = itemToDelete.caseEntity.id
+                        val deleteNb = hasLinkedNotebook && alsoDeleteNotebook
                         deletingItem = null
-                        caseViewModel.deleteCase(idToDelete)
+                        caseViewModel.deleteCase(
+                            caseId = idToDelete,
+                            alsoDeleteNotebook = deleteNb,
+                        )
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = moduleColors.destructive.content),
                     modifier = Modifier.testTag("confirm_delete_case_file"),

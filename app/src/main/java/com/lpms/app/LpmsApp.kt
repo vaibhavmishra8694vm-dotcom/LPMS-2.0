@@ -220,6 +220,9 @@ fun LpmsApp(
                     onOpenDraft = { draftId ->
                         lpmsViewModel.navigateTo(Screen.DraftEditor(draftId))
                     },
+                    onOpenNotebook = { notebookId ->
+                        lpmsViewModel.navigateTo(Screen.NotebookDetail(notebookId))
+                    },
                     isDrawerOpen = drawerState.isOpen,
                 )
 
@@ -287,6 +290,9 @@ fun LpmsApp(
                         )
                     },
                     onNavigateBack = { lpmsViewModel.navigateBack() },
+                    onOpenCaseDetail = { caseId ->
+                        lpmsViewModel.navigateTo(Screen.CaseDetail(caseId))
+                    },
                     isDrawerOpen = drawerState.isOpen,
                 )
 

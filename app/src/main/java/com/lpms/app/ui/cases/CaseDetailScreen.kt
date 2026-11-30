@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -36,22 +37,30 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRowDefaults
@@ -84,8 +93,10 @@ import com.example.R
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.CardCornerShape
 import com.example.ui.theme.PillShape
+import com.lpms.app.data.CaseNotebookStatus
 import com.lpms.app.data.DiaryDate
 import com.lpms.app.data.HearingEntity
+import com.lpms.app.data.OcrStage
 import com.lpms.app.ui.components.lpmsTonalTextFieldColors
 import com.lpms.app.ui.diary.DiaryCalendarDialog
 import com.lpms.app.ui.drafts.DraftViewModel
@@ -104,6 +115,7 @@ fun CaseDetailScreen(
     onOpenDiaryDate: (String) -> Unit,
     onOpenDraftsForCase: (Long) -> Unit,
     onOpenDraft: (Long) -> Unit,
+    onOpenNotebook: (Long) -> Unit = {},
     isDrawerOpen: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -115,6 +127,7 @@ fun CaseDetailScreen(
     val moduleColors = AppTheme.moduleColors
     val tealColors = moduleColors.caseFiles
     val draftColors = moduleColors.drafts
+    val researchColors = moduleColors.research
     val clientColors = moduleColors.clients
     val activeStatus = moduleColors.statusActive
     val disposedStatus = moduleColors.statusDisposed
@@ -122,13 +135,33 @@ fun CaseDetailScreen(
 
     val detailFlow = remember(caseId) { caseViewModel.observeCaseDetail(caseId) }
     val detail by detailFlow.collectAsStateWithLifecycle(initialValue = null)
+    val notebookStatusFlow = remember(caseId) { caseViewModel.observeCaseNotebookStatus(caseId) }
+    val caseNotebookStatus by notebookStatusFlow.collectAsStateWithLifecycle(initialValue = CaseNotebookStatus())
+    val isResearchSyncing by caseViewModel.isResearchSyncing.collectAsStateWithLifecycle()
+    val allNotebooks by caseViewModel.allNotebooks.collectAsStateWithLifecycle()
     val clients by caseViewModel.allClients.collectAsStateWithLifecycle()
     val allCases by caseViewModel.allCaseItems.collectAsStateWithLifecycle()
     val datesWithCases by caseViewModel.datesWithCases.collectAsStateWithLifecycle()
 
+    val openActionLabel = stringResource(R.string.send_research_open_action)
+
     LaunchedEffect(caseViewModel) {
         caseViewModel.documentEvents.collect { msg ->
             snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(caseViewModel, openActionLabel) {
+        caseViewModel.researchEvents.collect { event ->
+            val targetNotebookId = event.openNotebookId
+            val result = snackbarHostState.showSnackbar(
+                message = event.message,
+                actionLabel = if (targetNotebookId != null) openActionLabel else null,
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed && targetNotebookId != null) {
+                onOpenNotebook(targetNotebookId)
+            }
         }
     }
 
@@ -681,6 +714,228 @@ fun CaseDetailScreen(
                             }
                         }
                     }
+
+                    // Case Research Notebook card
+                    item(key = "case_research_notebook_card") {
+                        Card(
+                            shape = CardCornerShape,
+                            colors = CardDefaults.cardColors(containerColor = moduleColors.tonalCardBg),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("case_detail_research_card"),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(CircleShape)
+                                            .background(researchColors.container),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoStories,
+                                            contentDescription = null,
+                                            tint = researchColors.content,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.width(12.dp))
+
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.case_research_notebook_title),
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        val subtitleText = if (caseNotebookStatus.isLinked) {
+                                            val docs = caseNotebookStatus.documentSourceCount
+                                            val notes = caseNotebookStatus.noteSourceCount
+                                            when {
+                                                docs == 1 && notes == 1 -> stringResource(R.string.case_research_counts_both_singular)
+                                                docs == 1 -> stringResource(R.string.case_research_counts_doc_singular, notes)
+                                                notes == 1 -> stringResource(R.string.case_research_counts_note_singular, docs)
+                                                else -> stringResource(R.string.case_research_counts, docs, notes)
+                                            }
+                                        } else {
+                                            stringResource(R.string.case_research_unlinked_hint)
+                                        }
+                                        Text(
+                                            text = subtitleText,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.testTag("case_research_counts_label"),
+                                        )
+                                    }
+                                }
+
+                                val activeOcr = caseNotebookStatus.activeOcrJob
+                                val showProgress = isResearchSyncing ||
+                                    caseNotebookStatus.processingCount > 0 ||
+                                    activeOcr != null
+                                if (showProgress) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        val progressMsg = when {
+                                            isResearchSyncing -> stringResource(R.string.case_research_syncing)
+                                            activeOcr != null && activeOcr.stage == OcrStage.RUNNING && activeOcr.totalPages > 0 ->
+                                                stringResource(
+                                                    R.string.case_research_ocr_progress,
+                                                    activeOcr.currentPage.coerceAtLeast(1),
+                                                    activeOcr.totalPages,
+                                                )
+                                            else -> stringResource(
+                                                R.string.case_research_processing_status,
+                                                caseNotebookStatus.processingCount.coerceAtLeast(1),
+                                            )
+                                        }
+                                        Text(
+                                            text = progressMsg,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = researchColors.content,
+                                        )
+                                        if (activeOcr != null && activeOcr.stage == OcrStage.RUNNING && activeOcr.totalPages > 0) {
+                                            LinearProgressIndicator(
+                                                progress = {
+                                                    (activeOcr.currentPage.toFloat() / activeOcr.totalPages.toFloat()).coerceIn(0f, 1f)
+                                                },
+                                                color = researchColors.content,
+                                                trackColor = researchColors.container,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        } else {
+                                            LinearProgressIndicator(
+                                                color = researchColors.content,
+                                                trackColor = researchColors.container,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (!caseNotebookStatus.isLinked) {
+                                    Button(
+                                        onClick = {
+                                            caseViewModel.createCaseResearchNotebook(
+                                                context = context,
+                                                caseId = caseId,
+                                                onOpenNotebook = onOpenNotebook,
+                                            )
+                                        },
+                                        enabled = !isResearchSyncing,
+                                        shape = PillShape,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = researchColors.content,
+                                            contentColor = researchColors.onAccent,
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("case_create_research_notebook_button"),
+                                    ) {
+                                        if (isResearchSyncing) {
+                                            CircularProgressIndicator(
+                                                strokeWidth = 2.dp,
+                                                color = researchColors.onAccent,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Add,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                        }
+                                        Text(
+                                            text = stringResource(R.string.case_research_create_button),
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        )
+                                    }
+                                } else {
+                                    val linkedNotebookId = caseNotebookStatus.notebook?.id
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Button(
+                                            onClick = {
+                                                if (linkedNotebookId != null) {
+                                                    onOpenNotebook(linkedNotebookId)
+                                                }
+                                            },
+                                            shape = PillShape,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = researchColors.content,
+                                                contentColor = researchColors.onAccent,
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("case_open_research_notebook_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.OpenInNew,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = stringResource(R.string.case_research_open_button),
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+
+                                        FilledTonalButton(
+                                            onClick = {
+                                                caseViewModel.syncCaseResearchNotebook(
+                                                    context = context,
+                                                    caseId = caseId,
+                                                )
+                                            },
+                                            enabled = !isResearchSyncing,
+                                            shape = PillShape,
+                                            colors = ButtonDefaults.filledTonalButtonColors(
+                                                containerColor = researchColors.container,
+                                                contentColor = researchColors.content,
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("case_sync_research_notebook_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Sync,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = stringResource(R.string.case_research_sync_button),
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     }
 
                     1 -> LazyColumn(
@@ -757,6 +1012,8 @@ fun CaseDetailScreen(
                         caseId = caseId,
                         documents = current.documents,
                         caseViewModel = caseViewModel,
+                        caseNotebookStatus = caseNotebookStatus,
+                        notebooks = allNotebooks,
                         onShowMessage = { msg ->
                             coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
                         },
@@ -805,6 +1062,9 @@ fun CaseDetailScreen(
     }
 
     if (showDeleteDialog) {
+        val hasLinkedNotebook = caseNotebookStatus.isLinked
+        var alsoDeleteNotebook by remember(caseId) { mutableStateOf(false) }
+
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
             shape = CardCornerShape,
@@ -830,13 +1090,46 @@ fun CaseDetailScreen(
                         )
                     }
                 }
-                Text(parts.joinToString("\n\n"))
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(parts.joinToString("\n\n"))
+                    if (hasLinkedNotebook) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { alsoDeleteNotebook = !alsoDeleteNotebook }
+                                .padding(vertical = 4.dp)
+                                .testTag("case_detail_delete_also_notebook_row"),
+                        ) {
+                            Checkbox(
+                                checked = alsoDeleteNotebook,
+                                onCheckedChange = { alsoDeleteNotebook = it },
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = destructiveColors.content,
+                                ),
+                                modifier = Modifier.testTag("case_detail_delete_also_notebook_checkbox"),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.case_delete_also_notebook),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
+                        val deleteNb = hasLinkedNotebook && alsoDeleteNotebook
                         showDeleteDialog = false
-                        caseViewModel.deleteCase(caseId = caseId, onDeleted = onNavigateBack)
+                        caseViewModel.deleteCase(
+                            caseId = caseId,
+                            alsoDeleteNotebook = deleteNb,
+                            onDeleted = onNavigateBack,
+                        )
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = destructiveColors.content),
                     modifier = Modifier.testTag("confirm_delete_case"),

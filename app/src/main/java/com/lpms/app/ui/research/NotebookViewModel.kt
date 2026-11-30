@@ -4,6 +4,10 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.lpms.app.data.CaseEntity
+import com.lpms.app.data.CaseResearchLinker
+import com.lpms.app.data.GeminiSettings
+import com.lpms.app.data.GeminiSettingsRepository
 import com.lpms.app.data.Notebook
 import com.lpms.app.data.NotebookRepository
 import java.text.Collator
@@ -25,7 +29,23 @@ enum class NotebookSortOrder {
 
 class NotebookViewModel(
     private val repository: NotebookRepository,
+    private val caseResearchLinker: CaseResearchLinker,
+    private val geminiSettingsRepository: GeminiSettingsRepository,
 ) : ViewModel() {
+
+    val geminiSettings: StateFlow<GeminiSettings> = geminiSettingsRepository.settingsFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = GeminiSettings(),
+        )
+
+    val privacyWarnedNotebookIds: StateFlow<Set<Long>> = caseResearchLinker.privacyWarnedNotebookIdsFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptySet(),
+        )
 
     private val _sortOrder = MutableStateFlow(NotebookSortOrder.RECENT)
     val sortOrder: StateFlow<NotebookSortOrder> = _sortOrder.asStateFlow()
@@ -65,6 +85,26 @@ class NotebookViewModel(
         return repository.observeNotebook(notebookId)
     }
 
+    fun observeLinkedCase(notebookId: Long): Flow<CaseEntity?> {
+        return caseResearchLinker.observeLinkedCaseForNotebook(notebookId)
+    }
+
+    fun observeIsNotebookOffline(notebookId: Long): Flow<Boolean> {
+        return caseResearchLinker.observeIsNotebookOffline(notebookId)
+    }
+
+    fun setNotebookOffline(notebookId: Long, offline: Boolean) {
+        viewModelScope.launch {
+            caseResearchLinker.setNotebookOffline(notebookId, offline)
+        }
+    }
+
+    fun markPrivacyWarningShown(notebookId: Long) {
+        viewModelScope.launch {
+            caseResearchLinker.markPrivacyWarningShown(notebookId)
+        }
+    }
+
     fun createNotebook(title: String, onCreated: (Long) -> Unit) {
         viewModelScope.launch {
             val newId = repository.createNotebook(title)
@@ -97,7 +137,11 @@ class NotebookViewModel(
             return object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return NotebookViewModel(NotebookRepository.getInstance(appContext)) as T
+                    return NotebookViewModel(
+                        repository = NotebookRepository.getInstance(appContext),
+                        caseResearchLinker = CaseResearchLinker.getInstance(appContext),
+                        geminiSettingsRepository = GeminiSettingsRepository.getInstance(appContext),
+                    ) as T
                 }
             }
         }

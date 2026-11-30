@@ -65,6 +65,7 @@ import com.lpms.app.ui.components.GlobalSearchBar
 import com.lpms.app.ui.drafts.DraftViewModel
 import com.lpms.app.ui.profile.HomeBusinessCard
 import com.lpms.app.ui.profile.PaymentQrFullScreenDialog
+import com.lpms.app.ui.research.NotebookViewModel
 import com.lpms.app.util.BusinessCardExporter
 import com.lpms.app.util.ContactActions
 import java.util.Calendar
@@ -74,6 +75,7 @@ fun HomeScreen(
     profile: AdvocateProfileEntity?,
     caseViewModel: CaseViewModel,
     draftViewModel: DraftViewModel,
+    notebookViewModel: NotebookViewModel,
     paymentQr: PaymentQrConfig = PaymentQrConfig(),
     showDisposedInSearch: Boolean = true,
     onCompleteProfileClick: () -> Unit,
@@ -84,6 +86,7 @@ fun HomeScreen(
     onOpenCaseDetail: (Long) -> Unit,
     onOpenClientDetail: (Long) -> Unit,
     onOpenDraft: (Long) -> Unit,
+    onOpenNotebook: (Long) -> Unit = {},
     scrollState: ScrollState = rememberScrollState(),
     modifier: Modifier = Modifier,
 ) {
@@ -92,6 +95,7 @@ fun HomeScreen(
     val allCases by caseViewModel.allCaseItems.collectAsStateWithLifecycle()
     val allClients by caseViewModel.allClients.collectAsStateWithLifecycle()
     val allDrafts by draftViewModel.allDrafts.collectAsStateWithLifecycle()
+    val allNotebooks by notebookViewModel.notebooks.collectAsStateWithLifecycle()
     var globalQuery by rememberSaveable { mutableStateOf("") }
     var showPaymentQrFullScreen by remember { mutableStateOf(false) }
 
@@ -126,17 +130,19 @@ fun HomeScreen(
                     .testTag("home_greeting"),
             )
 
-            // 2. Pill Global Search Bar (searches cases, clients & drafts together)
+            // 2. Pill Global Search Bar (searches cases, clients, drafts & notebooks together)
             GlobalSearchBar(
                 query = globalQuery,
                 onQueryChange = { globalQuery = it },
                 cases = allCases,
                 clients = allClients,
                 drafts = allDrafts,
+                notebooks = allNotebooks,
                 showDisposedCases = showDisposedInSearch,
                 onCaseSelected = onOpenCaseDetail,
                 onClientSelected = onOpenClientDetail,
                 onDraftSelected = onOpenDraft,
+                onNotebookSelected = onOpenNotebook,
             )
 
             // 3. Digital Business Card widget (single-face)

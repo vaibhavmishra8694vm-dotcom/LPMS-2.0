@@ -206,6 +206,109 @@ class SourceRepository(
         sourceId
     }
 
+    suspend fun replaceOrAddNoteSource(
+        notebookId: Long,
+        existingSourceId: Long?,
+        rawTitle: String,
+        rawBody: String,
+    ): Long = withContext(Dispatchers.IO) {
+        if (existingSourceId != null) {
+            val existing = sourceDao.getById(existingSourceId)
+            if (existing != null && existing.notebookId == notebookId) {
+                deleteSource(existingSourceId)
+            }
+        } else {
+            // Also clean up any legacy note with the exact same title if summarySourceId wasn't stored
+            val matching = sourceDao.getByNotebookOnce(notebookId)
+                .filter { it.type == SourceType.NOTE && it.title == rawTitle.trim() }
+            matching.forEach { deleteSource(it.id) }
+        }
+        addNoteSource(
+            notebookId = notebookId,
+            rawTitle = rawTitle,
+            rawBody = rawBody,
+        )
+    }
+
+    suspend fun addLocalPdfSource(
+        notebookId: Long,
+        sourceFile: File,
+        customTitle: String,
+    ): Result<Long> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanTitle = customTitle.trim().ifBlank { "PDF Document" }
+            val copied = LocalSourceFileStorage.copyLocalFileToInternalStorage(
+                context = appContext,
+                sourceFile = sourceFile,
+                extension = "pdf",
+                maxSizeBytes = TextExtractionLimits.MAX_PDF_SIZE_BYTES,
+                displayName = "$cleanTitle.pdf",
+            )
+            val sourceId = sourceDao.insert(
+                Source(
+                    notebookId = notebookId,
+                    type = SourceType.PDF,
+                    title = cleanTitle,
+                    originalUri = copied.file.absolutePath,
+                    status = SourceStatus.PROCESSING,
+                    enabled = true,
+                    createdAt = System.currentTimeMillis(),
+                ),
+            )
+            touchNotebook(notebookId)
+            launchPdfProcessing(
+                sourceId = sourceId,
+                notebookId = notebookId,
+                uri = null,
+                existingLocalPath = copied.file.absolutePath,
+            )
+            sourceId
+        }
+    }
+
+    suspend fun addLocalImageSource(
+        notebookId: Long,
+        sourceFile: File,
+        customTitle: String,
+        extension: String = "jpg",
+    ): Result<Long> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanTitle = customTitle.trim().ifBlank { "Scanned Photo" }
+            val safeExt = extension.trimStart('.').lowercase()
+                .takeIf { it in setOf("jpg", "jpeg", "png", "webp") }
+                ?: "jpg"
+            val copied = LocalSourceFileStorage.copyLocalFileToInternalStorage(
+                context = appContext,
+                sourceFile = sourceFile,
+                extension = safeExt,
+                maxSizeBytes = TextExtractionLimits.MAX_IMAGE_FILE_SIZE_BYTES,
+                displayName = "$cleanTitle.$safeExt",
+            )
+            val sourceId = sourceDao.insert(
+                Source(
+                    notebookId = notebookId,
+                    type = SourceType.IMAGE,
+                    title = cleanTitle,
+                    originalUri = copied.file.absolutePath,
+                    status = SourceStatus.PROCESSING,
+                    errorMessage = null,
+                    enabled = true,
+                    pageCount = 1,
+                    charCount = 0,
+                    createdAt = System.currentTimeMillis(),
+                ),
+            )
+            touchNotebook(notebookId)
+            enqueueImageOcr(
+                sourceId = sourceId,
+                notebookId = notebookId,
+                imageFiles = listOf(copied.file),
+                hadPriorReadyText = false,
+            )
+            sourceId
+        }
+    }
+
     suspend fun addLinkSource(
         notebookId: Long,
         rawUrl: String,

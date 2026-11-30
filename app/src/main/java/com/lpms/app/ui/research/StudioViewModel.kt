@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.lpms.app.data.CaseNoteDao
+import com.lpms.app.data.CaseResearchLinker
 import com.lpms.app.data.ChunkDao
 import com.lpms.app.data.ChunkWithSource
 import com.lpms.app.data.Chunker
@@ -17,6 +19,7 @@ import com.lpms.app.data.GeminiSettingsRepository
 import com.lpms.app.data.KeyFactItem
 import com.lpms.app.data.KeyFactsExtractor
 import com.lpms.app.data.LpmsDatabase
+import com.lpms.app.data.LpmsRepository
 import com.lpms.app.data.NoteTextExtractor
 import com.lpms.app.data.PdfExporter
 import com.lpms.app.data.SectionFinder
@@ -109,6 +112,9 @@ class StudioViewModel(
     private val geminiSettingsRepository: GeminiSettingsRepository,
     private val geminiService: GeminiService,
     private val usageCounter: UsageCounter,
+    private val caseResearchLinker: CaseResearchLinker,
+    private val lpmsRepository: LpmsRepository,
+    private val caseNoteDao: CaseNoteDao,
 ) : ViewModel() {
 
     private val outputIdGen = AtomicLong(1L)
@@ -125,6 +131,7 @@ class StudioViewModel(
 
     private val saveNoteLock = Any()
     private val sessionSavedNoteKeys = HashSet<String>()
+    private val sessionSavedCaseNoteKeys = HashSet<String>()
 
     private var activeJob: Job? = null
 
@@ -314,7 +321,8 @@ class StudioViewModel(
                 }
 
                 val settings = geminiSettingsRepository.getSettingsSnapshot()
-                val geminiEnabled = settings.isGeminiActive
+                val isNotebookOffline = caseResearchLinker.isNotebookOfflineOnce(notebookId)
+                val geminiEnabled = settings.isGeminiActive && !isNotebookOffline
 
                 // 2. FAQ is Gemini only; in Offline mode show message and offer Key points instead.
                 if (tool == StudioTool.FAQ && !geminiEnabled) {
@@ -423,6 +431,35 @@ class StudioViewModel(
 
         activeJob = viewModelScope.launch {
             try {
+                if (caseResearchLinker.isNotebookOfflineOnce(pending.notebookId)) {
+                    if (pending.tool == StudioTool.FAQ) {
+                        prependOutput(
+                            StudioOutput(
+                                id = outputIdGen.getAndIncrement(),
+                                notebookId = pending.notebookId,
+                                tool = StudioTool.FAQ,
+                                title = "${pending.tool.label}: ${pending.scopeLabel}",
+                                modeLabel = MODE_OFFLINE,
+                                createdAtMillis = System.currentTimeMillis(),
+                                sourceNames = pending.sourceNames,
+                                bodyText = FAQ_NEEDS_GEMINI_TEXT,
+                                offerKeyPointsFallback = true,
+                            ),
+                        )
+                    } else {
+                        runOfflineSummaryOrKeyPoints(
+                            notebookId = pending.notebookId,
+                            tool = pending.tool,
+                            scopeLabel = pending.scopeLabel,
+                            sourceNames = pending.sourceNames,
+                            chunks = pending.selectedChunks,
+                            noticeChip = null,
+                            errorNote = null,
+                        )
+                    }
+                    return@launch
+                }
+
                 val settings = geminiSettingsRepository.getSettingsSnapshot()
                 val (systemInstruction, userPrompt) = buildGeminiPrompts(
                     tool = pending.tool,
@@ -543,6 +580,74 @@ class StudioViewModel(
                 _events.tryEmit("Could not save note.")
             }
         }
+    }
+
+    fun saveOutputToCaseNotes(caseId: Long, output: StudioOutput) {
+        val rawBody = buildCaseNoteBodyFromOutput(output)
+        val cleanedBody = NoteTextExtractor.cleanText(rawBody)
+        if (cleanedBody.isBlank()) return
+        val targetComparable = normalizeForComparison(cleanedBody)
+        val normalizedSignature = "$caseId|$targetComparable"
+
+        viewModelScope.launch {
+            val alreadyInMemory = synchronized(saveNoteLock) {
+                normalizedSignature in sessionSavedCaseNoteKeys
+            }
+            if (alreadyInMemory) {
+                _events.tryEmit("Already saved")
+                return@launch
+            }
+
+            val alreadyInDb = withContext(Dispatchers.IO) {
+                caseNoteDao.getForCaseOnce(caseId).any { note ->
+                    normalizeForComparison(note.text) == targetComparable
+                }
+            }
+
+            if (alreadyInDb) {
+                synchronized(saveNoteLock) {
+                    sessionSavedCaseNoteKeys.add(normalizedSignature)
+                }
+                _events.tryEmit("Already saved")
+                return@launch
+            }
+
+            val reserved = synchronized(saveNoteLock) {
+                sessionSavedCaseNoteKeys.add(normalizedSignature)
+            }
+            if (!reserved) {
+                _events.tryEmit("Already saved")
+                return@launch
+            }
+
+            runCatching {
+                lpmsRepository.saveCaseNote(
+                    noteId = 0L,
+                    caseId = caseId,
+                    text = cleanedBody,
+                    pinned = false,
+                )
+            }.onSuccess {
+                _events.tryEmit("Saved to case notes")
+            }.onFailure {
+                synchronized(saveNoteLock) {
+                    sessionSavedCaseNoteKeys.remove(normalizedSignature)
+                }
+                _events.tryEmit("Could not save note.")
+            }
+        }
+    }
+
+    private fun buildCaseNoteBodyFromOutput(output: StudioOutput): String {
+        val sb = StringBuilder()
+        sb.append(output.title.trim()).append("\n\n").append(output.bodyText.trim())
+        if (output.sourceNames.isNotEmpty()) {
+            sb.append("\n\nSources:\n")
+            output.sourceNames.forEachIndexed { idx, name ->
+                sb.append('[').append(idx + 1).append("] ").append(name).append('\n')
+            }
+        }
+        return sb.toString().trim()
     }
 
     private fun normalizeForComparison(text: String): String {
@@ -859,6 +964,9 @@ class StudioViewModel(
                         geminiSettingsRepository = GeminiSettingsRepository.getInstance(appContext),
                         geminiService = GeminiService.getInstance(appContext),
                         usageCounter = UsageCounter.getInstance(appContext),
+                        caseResearchLinker = CaseResearchLinker.getInstance(appContext),
+                        lpmsRepository = LpmsRepository(db, appContext),
+                        caseNoteDao = db.caseNoteDao(),
                     ) as T
                 }
             }

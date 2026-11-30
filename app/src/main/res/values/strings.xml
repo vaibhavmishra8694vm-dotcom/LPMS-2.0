@@ -742,4 +742,48 @@
     <string name="card_qr_caption_scan_to_pay">Scan to Pay</string>
     <string name="cd_payment_qr_image">Payment QR code</string>
     <string name="cd_copy_upi_id">Copy UPI ID</string>
+
+    <!-- Case Files & Research Integration -->
+    <string name="case_research_notebook_title">Case research notebook</string>
+    <string name="case_research_unlinked_hint">Collect PDFs, scans, case summary &amp; pinned notes for research</string>
+    <string name="case_research_create_button">Create research notebook</string>
+    <string name="case_research_open_button">Open notebook</string>
+    <string name="case_research_sync_button">Sync new documents</string>
+    <string name="case_research_syncing">Syncing to notebook…</string>
+    <string name="case_research_processing_status">Processing %1$d source(s)…</string>
+    <string name="case_research_ocr_progress">OCR page %1$d of %2$d…</string>
+    <string name="case_research_counts">%1$d documents, %2$d notes in notebook</string>
+    <string name="case_research_counts_doc_singular">1 document, %1$d notes in notebook</string>
+    <string name="case_research_counts_note_singular">%1$d documents, 1 note in notebook</string>
+    <string name="case_research_counts_both_singular">1 document, 1 note in notebook</string>
+    <string name="case_research_synced_summary">Synced %1$d document(s) and %2$d note(s)</string>
+    <string name="case_research_summary_refreshed">Case summary updated in notebook</string>
+    <string name="case_research_skipped_files">Skipped unsupported: %1$s</string>
+
+    <string name="case_doc_menu_send_research">Send to Research</string>
+    <string name="send_research_sheet_title">Send to Research</string>
+    <string name="send_research_this_case_notebook">This case\'s notebook</string>
+    <string name="send_research_this_case_create_hint">Creates and links a research notebook for this case</string>
+    <string name="send_research_new_notebook">New notebook</string>
+    <string name="send_research_new_notebook_hint">Create a new notebook for this document</string>
+    <string name="send_research_existing_header">Existing notebooks</string>
+    <string name="send_research_added_snackbar">Added to %1$s</string>
+    <string name="send_research_open_action">Open</string>
+    <string name="send_research_unsupported_error">Skipped %1$s — only PDF and image files are supported</string>
+
+    <string name="case_delete_also_notebook">Also delete its research notebook</string>
+
+    <string name="notebook_case_chip_format">Case: %1$s</string>
+    <string name="notebook_offline_badge">Offline</string>
+    <string name="notebook_menu_use_offline">Use Offline for this notebook</string>
+    <string name="notebook_menu_allow_ai">Allow AI for this notebook</string>
+    <string name="notebook_privacy_dialog_title">Client documents &amp; AI</string>
+    <string name="notebook_privacy_dialog_body">This notebook contains client documents. With AI on, the question and a few passages are sent to Google. Use Offline mode for confidential papers.</string>
+    <string name="notebook_privacy_use_offline">Use Offline for this notebook</string>
+    <string name="notebook_privacy_continue">Continue</string>
+
+    <string name="save_to_case_notes_action">Save to case notes</string>
+    <string name="saved_to_case_notes_snackbar">Saved to case notes</string>
+
+    <string name="global_search_notebooks_header">Research notebooks</string>
 </resources>

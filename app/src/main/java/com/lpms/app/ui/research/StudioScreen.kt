@@ -92,6 +92,8 @@ fun StudioScreen(
     notebookTitle: String,
     studioViewModel: StudioViewModel,
     onOpenSourceViewer: (sourceId: Long, initialPage: Int?, initialQuery: String?) -> Unit,
+    linkedCaseId: Long? = null,
+    isNotebookOffline: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -148,7 +150,7 @@ fun StudioScreen(
         is StudioScope.SingleSource -> scope.title
     }
 
-    val isGeminiOn = geminiSettings.isGeminiActive
+    val isGeminiOn = geminiSettings.isGeminiActive && !isNotebookOffline
     val isBusy = runningTool != null
     val hasExportableOutputs = outputs.any { !it.offerKeyPointsFallback }
 
@@ -668,6 +670,9 @@ fun StudioScreen(
                         },
                         onSaveToNote = {
                             studioViewModel.saveOutputToNote(output)
+                        },
+                        onSaveToCaseNotes = linkedCaseId?.let { caseId ->
+                            { studioViewModel.saveOutputToCaseNotes(caseId, output) }
                         },
                         onExportPdf = {
                             studioViewModel.exportOutputPdfAndShare(

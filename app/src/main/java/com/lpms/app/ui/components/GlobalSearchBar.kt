@@ -50,6 +50,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.CardCornerShape
@@ -57,6 +58,7 @@ import com.example.ui.theme.PillShape
 import com.lpms.app.data.CaseListItem
 import com.lpms.app.data.ClientEntity
 import com.lpms.app.data.Draft
+import com.lpms.app.data.Notebook
 
 @Composable
 fun GlobalSearchBar(
@@ -65,10 +67,12 @@ fun GlobalSearchBar(
     cases: List<CaseListItem>,
     clients: List<ClientEntity>,
     drafts: List<Draft> = emptyList(),
+    notebooks: List<Notebook> = emptyList(),
     showDisposedCases: Boolean = true,
     onCaseSelected: (Long) -> Unit,
     onClientSelected: (Long) -> Unit,
     onDraftSelected: (Long) -> Unit = {},
+    onNotebookSelected: (Long) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val moduleColors = AppTheme.moduleColors
@@ -112,6 +116,16 @@ fun GlobalSearchBar(
         } else {
             drafts.filter { draft ->
                 draft.title.lowercase().contains(trimmed)
+            }.take(6)
+        }
+    }
+
+    val matchedNotebooks = remember(trimmed, notebooks) {
+        if (trimmed.isEmpty()) {
+            emptyList()
+        } else {
+            notebooks.filter { notebook ->
+                notebook.title.lowercase().contains(trimmed)
             }.take(6)
         }
     }
@@ -202,7 +216,7 @@ fun GlobalSearchBar(
                     .padding(top = 10.dp)
                     .testTag("home_global_search_results"),
             ) {
-                if (matchedCases.isEmpty() && matchedClients.isEmpty() && matchedDrafts.isEmpty()) {
+                if (matchedCases.isEmpty() && matchedClients.isEmpty() && matchedDrafts.isEmpty() && matchedNotebooks.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -456,6 +470,73 @@ fun GlobalSearchBar(
                                     )
                                 }
                                 if (index < matchedDrafts.lastIndex) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                                        modifier = Modifier.padding(start = 66.dp, end = 16.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        if ((matchedCases.isNotEmpty() || matchedClients.isNotEmpty() || matchedDrafts.isNotEmpty()) && matchedNotebooks.isNotEmpty()) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.padding(vertical = 6.dp),
+                            )
+                        }
+
+                        if (matchedNotebooks.isNotEmpty()) {
+                            Text(
+                                text = stringResource(R.string.global_search_notebooks_header),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+                            )
+
+                            matchedNotebooks.forEachIndexed { index, notebook ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            focusManager.clearFocus()
+                                            onNotebookSelected(notebook.id)
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                        .testTag("global_search_notebook_${notebook.id}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(moduleColors.research.container),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = notebook.emoji.ifBlank { "\u2696\uFE0F" },
+                                            fontSize = 18.sp,
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.width(12.dp))
+
+                                    Text(
+                                        text = notebook.title.ifBlank { "Untitled Notebook" },
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                if (index < matchedNotebooks.lastIndex) {
                                     HorizontalDivider(
                                         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
                                         modifier = Modifier.padding(start = 66.dp, end = 16.dp),

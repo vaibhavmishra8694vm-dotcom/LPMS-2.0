@@ -78,6 +78,8 @@ fun ChatScreen(
     notebookId: Long,
     chatViewModel: ChatViewModel,
     onOpenSourceViewer: (sourceId: Long, initialPage: Int?, initialQuery: String?) -> Unit,
+    linkedCaseId: Long? = null,
+    isNotebookOffline: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -91,12 +93,14 @@ fun ChatScreen(
     val isLoading by loadingFlow.collectAsStateWithLifecycle(initialValue = false)
     val geminiSettings by chatViewModel.geminiSettings.collectAsStateWithLifecycle()
     val dailyUsage by chatViewModel.dailyUsage.collectAsStateWithLifecycle()
+    val isGeminiOn = geminiSettings.isGeminiActive && !isNotebookOffline
 
     var inputText by rememberSaveable(notebookId) { mutableStateOf("") }
     val listState = rememberLazyListState()
     val numberFormat = remember { NumberFormat.getIntegerInstance() }
     val copiedMsg = stringResource(R.string.chat_copied_msg)
     val savedNoteMsg = stringResource(R.string.chat_saved_to_sources)
+    val savedCaseNoteMsg = stringResource(R.string.saved_to_case_notes_snackbar)
     val alreadySavedMsg = stringResource(R.string.chat_note_already_saved)
     val shareTitle = stringResource(R.string.chat_share_chooser_title)
     val disclaimer = stringResource(R.string.chat_answer_disclaimer)
@@ -260,13 +264,27 @@ fun ChatScreen(
                                         }
                                     }
                                 },
+                                onSaveToCaseNotes = linkedCaseId?.let { caseId ->
+                                    { assistant ->
+                                        chatViewModel.saveAnswerToCaseNotes(
+                                            caseId = caseId,
+                                            assistant = assistant,
+                                            savedMessage = savedCaseNoteMsg,
+                                            alreadySavedMessage = alreadySavedMsg,
+                                        ) { feedback ->
+                                            coroutineScope.launch {
+                                                snackbarHostState.showSnackbar(feedback)
+                                            }
+                                        }
+                                    }
+                                },
                             )
                         }
 
                         if (isLoading) {
                             item(key = "typing_indicator") {
                                 TypingIndicatorBubble(
-                                    isGeminiActive = geminiSettings.isGeminiActive,
+                                    isGeminiActive = isGeminiOn,
                                 )
                             }
                         }
@@ -293,7 +311,6 @@ fun ChatScreen(
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 ) {
                     // Small mode label above input: "Gemini" or "Offline"
-                    val isGeminiOn = geminiSettings.isGeminiActive
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier

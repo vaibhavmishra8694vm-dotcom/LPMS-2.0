@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FactCheck
@@ -89,6 +90,7 @@ fun StudioOutputCard(
     onSavePdfToDownloads: () -> Unit,
     onOpenSourceViewer: (sourceId: Long, initialPage: Int?, initialQuery: String?) -> Unit,
     onRunKeyPointsInstead: () -> Unit,
+    onSaveToCaseNotes: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val moduleColors = AppTheme.moduleColors
@@ -249,6 +251,22 @@ fun StudioOutputCard(
                                     onSaveToNote()
                                 },
                             )
+                            if (onSaveToCaseNotes != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.save_to_case_notes_action)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.BookmarkAdd,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onSaveToCaseNotes()
+                                    },
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.studio_action_export_pdf)) },
                                 leadingIcon = {
@@ -563,6 +581,21 @@ fun StudioOutputCard(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
+                    }
+                    if (onSaveToCaseNotes != null) {
+                        IconButton(
+                            onClick = onSaveToCaseNotes,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("studio_save_case_note_btn_${output.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.BookmarkAdd,
+                                contentDescription = stringResource(R.string.save_to_case_notes_action),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                     IconButton(
                         onClick = onExportPdf,

@@ -6,9 +6,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEmotions
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,6 +47,8 @@ fun NotebookActionsDropdown(
     onRename: () -> Unit,
     onChangeEmoji: () -> Unit,
     onDelete: () -> Unit,
+    isOfflineOnly: Boolean = false,
+    onToggleOfflineOnly: (() -> Unit)? = null,
 ) {
     val destructiveColor = AppTheme.moduleColors.destructive.content
 
@@ -97,6 +101,36 @@ fun NotebookActionsDropdown(
             },
             modifier = Modifier.testTag("notebook_menu_change_emoji"),
         )
+
+        if (onToggleOfflineOnly != null) {
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = stringResource(
+                            if (isOfflineOnly) {
+                                R.string.notebook_menu_allow_ai
+                            } else {
+                                R.string.notebook_menu_use_offline
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (isOfflineOnly) Icons.Rounded.AutoAwesome else Icons.Rounded.WifiOff,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                onClick = {
+                    onDismiss()
+                    onToggleOfflineOnly()
+                },
+                modifier = Modifier.testTag("notebook_menu_toggle_offline"),
+            )
+        }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
 

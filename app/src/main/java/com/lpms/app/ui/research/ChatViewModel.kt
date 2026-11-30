@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.lpms.app.data.CaseNoteDao
+import com.lpms.app.data.CaseResearchLinker
 import com.lpms.app.data.ChunkDao
 import com.lpms.app.data.Chunker
 import com.lpms.app.data.DailyGeminiUsage
@@ -14,6 +16,7 @@ import com.lpms.app.data.GeminiSettings
 import com.lpms.app.data.GeminiSettingsRepository
 import com.lpms.app.data.LegalQueryExpander
 import com.lpms.app.data.LpmsDatabase
+import com.lpms.app.data.LpmsRepository
 import com.lpms.app.data.NoteTextExtractor
 import com.lpms.app.data.QuestionSanitizer
 import com.lpms.app.data.SearchEngine
@@ -89,6 +92,9 @@ class ChatViewModel(
     private val sourceRepository: SourceRepository,
     private val sourceDao: SourceDao,
     private val chunkDao: ChunkDao,
+    private val caseResearchLinker: CaseResearchLinker,
+    private val lpmsRepository: LpmsRepository,
+    private val caseNoteDao: CaseNoteDao,
 ) : ViewModel() {
 
     private val messageIdGen = AtomicLong(1L)
@@ -97,6 +103,7 @@ class ChatViewModel(
     private val activeJobs = mutableMapOf<Long, Job>()
     private val saveNoteLock = Any()
     private val sessionSavedNoteKeys = HashSet<String>()
+    private val sessionSavedCaseNoteKeys = HashSet<String>()
 
     private val cacheLock = Any()
     private val answerCache = object : LinkedHashMap<String, String>(36, 0.75f, true) {
@@ -192,7 +199,8 @@ class ChatViewModel(
                 }
 
                 val settings = geminiSettingsRepository.getSettingsSnapshot()
-                if (!settings.isGeminiActive) {
+                val isNotebookOffline = caseResearchLinker.isNotebookOfflineOnce(notebookId)
+                if (!settings.isGeminiActive || isNotebookOffline) {
                     val offlineBrief = withContext(Dispatchers.Default) {
                         ExtractiveSummarizer.buildOfflineBrief(question, passages)
                     }
@@ -383,6 +391,69 @@ class ChatViewModel(
             } catch (t: Throwable) {
                 synchronized(saveNoteLock) {
                     sessionSavedNoteKeys.remove(normalizedSignature)
+                }
+                throw t
+            }
+        }
+    }
+
+    fun saveAnswerToCaseNotes(
+        caseId: Long,
+        assistant: ChatMessage.Assistant,
+        savedMessage: String,
+        alreadySavedMessage: String,
+        onFeedback: (String) -> Unit,
+    ) {
+        if (assistant.kind == ChatAnswerKind.NO_MATCHES) return
+        val rawBody = buildNoteBodyFromAnswer(assistant)
+        val cleanedBody = NoteTextExtractor.cleanText(rawBody)
+        if (cleanedBody.isBlank()) return
+
+        val targetComparable = normalizeForComparison(cleanedBody)
+        val normalizedSignature = "$caseId|$targetComparable"
+
+        viewModelScope.launch {
+            val alreadyInMemory = synchronized(saveNoteLock) {
+                normalizedSignature in sessionSavedCaseNoteKeys
+            }
+            if (alreadyInMemory) {
+                onFeedback(alreadySavedMessage)
+                return@launch
+            }
+
+            val alreadyInDb = withContext(Dispatchers.IO) {
+                caseNoteDao.getForCaseOnce(caseId).any { note ->
+                    normalizeForComparison(note.text) == targetComparable
+                }
+            }
+
+            if (alreadyInDb) {
+                synchronized(saveNoteLock) {
+                    sessionSavedCaseNoteKeys.add(normalizedSignature)
+                }
+                onFeedback(alreadySavedMessage)
+                return@launch
+            }
+
+            val reserved = synchronized(saveNoteLock) {
+                sessionSavedCaseNoteKeys.add(normalizedSignature)
+            }
+            if (!reserved) {
+                onFeedback(alreadySavedMessage)
+                return@launch
+            }
+
+            try {
+                lpmsRepository.saveCaseNote(
+                    noteId = 0L,
+                    caseId = caseId,
+                    text = cleanedBody,
+                    pinned = false,
+                )
+                onFeedback(savedMessage)
+            } catch (t: Throwable) {
+                synchronized(saveNoteLock) {
+                    sessionSavedCaseNoteKeys.remove(normalizedSignature)
                 }
                 throw t
             }
@@ -583,6 +654,9 @@ class ChatViewModel(
                         sourceRepository = SourceRepository(appContext, db),
                         sourceDao = db.sourceDao(),
                         chunkDao = db.chunkDao(),
+                        caseResearchLinker = CaseResearchLinker.getInstance(appContext),
+                        lpmsRepository = LpmsRepository(db, appContext),
+                        caseNoteDao = db.caseNoteDao(),
                     ) as T
                 }
             }

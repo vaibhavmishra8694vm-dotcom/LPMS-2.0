@@ -38,8 +38,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -104,7 +106,9 @@ import com.example.ui.theme.CardCornerShape
 import com.example.ui.theme.PillShape
 import com.lpms.app.data.CaseDocument
 import com.lpms.app.data.CaseDocumentType
+import com.lpms.app.data.CaseNotebookStatus
 import com.lpms.app.data.DocumentFileStore
+import com.lpms.app.data.Notebook
 import com.lpms.app.ui.components.lpmsTonalTextFieldColors
 import java.io.File
 import java.text.SimpleDateFormat
@@ -124,12 +128,15 @@ fun DocumentsTab(
     caseId: Long,
     documents: List<CaseDocument>,
     caseViewModel: CaseViewModel,
+    caseNotebookStatus: CaseNotebookStatus,
+    notebooks: List<Notebook>,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val moduleColors = AppTheme.moduleColors
     val tealColors = moduleColors.caseFiles
+    val researchColors = moduleColors.research
     val destructiveColors = moduleColors.destructive
     val isBusy by caseViewModel.isDocumentBusy.collectAsStateWithLifecycle()
 
@@ -147,6 +154,8 @@ fun DocumentsTab(
     var changingTypeDocument by remember { mutableStateOf<CaseDocument?>(null) }
     var editingNoteDocument by remember { mutableStateOf<CaseDocument?>(null) }
     var deletingDocument by remember { mutableStateOf<CaseDocument?>(null) }
+    var sendingToResearchDocument by remember { mutableStateOf<CaseDocument?>(null) }
+    var newNotebookForDocument by remember { mutableStateOf<CaseDocument?>(null) }
 
     val cameraDeniedMsg = stringResource(R.string.photo_camera_permission_denied)
     val noViewerMsg = stringResource(R.string.case_doc_no_viewer)
@@ -425,6 +434,7 @@ fun DocumentsTab(
                         onRename = { renamingDocument = doc },
                         onChangeType = { changingTypeDocument = doc },
                         onEditNote = { editingNoteDocument = doc },
+                        onSendToResearch = { sendingToResearchDocument = doc },
                         onShare = {
                             if (!DocumentFileStore.shareDocument(context, doc)) {
                                 onShowMessage(fileMissingMsg)
@@ -788,6 +798,256 @@ fun DocumentsTab(
             },
             dismissButton = {
                 TextButton(onClick = { deletingDocument = null }) {
+                    Text(stringResource(R.string.diary_cancel))
+                }
+            },
+        )
+    }
+
+    sendingToResearchDocument?.let { doc ->
+        val linkedNotebook = caseNotebookStatus.notebook
+        val otherNotebooks = remember(notebooks, linkedNotebook?.id) {
+            notebooks.filter { it.id != linkedNotebook?.id }
+        }
+        ModalBottomSheet(
+            onDismissRequest = { sendingToResearchDocument = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 520.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item(key = "send_research_header") {
+                    Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
+                        Text(
+                            text = stringResource(R.string.send_research_sheet_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "${doc.title} (${doc.docType})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                item(key = "send_research_case_notebook") {
+                    Surface(
+                        shape = CardCornerShape,
+                        color = researchColors.container.copy(alpha = 0.65f),
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(CardCornerShape)
+                            .clickable {
+                                sendingToResearchDocument = null
+                                caseViewModel.sendDocumentToResearch(
+                                    context = context,
+                                    document = doc,
+                                    createForCaseId = caseId,
+                                )
+                            }
+                            .testTag("send_research_this_case_notebook"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(researchColors.container),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoStories,
+                                    contentDescription = null,
+                                    tint = researchColors.content,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.send_research_this_case_notebook),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = linkedNotebook?.title
+                                        ?: stringResource(R.string.send_research_this_case_create_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item(key = "send_research_new_notebook") {
+                    Surface(
+                        shape = CardCornerShape,
+                        color = moduleColors.tonalCardBg,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(CardCornerShape)
+                            .clickable {
+                                sendingToResearchDocument = null
+                                newNotebookForDocument = doc
+                            }
+                            .testTag("send_research_new_notebook"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(tealColors.container),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CreateNewFolder,
+                                    contentDescription = null,
+                                    tint = tealColors.content,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.send_research_new_notebook),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(R.string.send_research_new_notebook_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (otherNotebooks.isNotEmpty()) {
+                    item(key = "send_research_existing_header") {
+                        Text(
+                            text = stringResource(R.string.send_research_existing_header),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 4.dp, top = 6.dp),
+                        )
+                    }
+                    items(items = otherNotebooks, key = { "nb_${it.id}" }) { notebook ->
+                        Surface(
+                            shape = CardCornerShape,
+                            color = moduleColors.tonalCardBg,
+                            tonalElevation = 0.dp,
+                            shadowElevation = 0.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(CardCornerShape)
+                                .clickable {
+                                    sendingToResearchDocument = null
+                                    caseViewModel.sendDocumentToResearch(
+                                        context = context,
+                                        document = doc,
+                                        targetNotebookId = notebook.id,
+                                    )
+                                }
+                                .testTag("send_research_existing_notebook_${notebook.id}"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = notebook.emoji,
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = notebook.title,
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    newNotebookForDocument?.let { doc ->
+        var newTitle by remember(doc.id) { mutableStateOf(doc.title) }
+        AlertDialog(
+            onDismissRequest = { newNotebookForDocument = null },
+            shape = CardCornerShape,
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(stringResource(R.string.research_new_notebook_title)) },
+            text = {
+                TextField(
+                    value = newTitle,
+                    onValueChange = { newTitle = it },
+                    label = { Text(stringResource(R.string.research_notebook_title_hint)) },
+                    placeholder = { Text(stringResource(R.string.research_notebook_title_hint)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = lpmsTonalTextFieldColors(accentColor = researchColors.content),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("send_research_new_notebook_title_input"),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = newTitle.trim().ifBlank { doc.title }
+                        newNotebookForDocument = null
+                        caseViewModel.sendDocumentToResearch(
+                            context = context,
+                            document = doc,
+                            newNotebookTitle = trimmed,
+                        )
+                    },
+                    shape = PillShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = researchColors.content,
+                        contentColor = researchColors.onAccent,
+                    ),
+                    modifier = Modifier.testTag("send_research_create_notebook_confirm"),
+                ) {
+                    Text(stringResource(R.string.research_action_create))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { newNotebookForDocument = null }) {
                     Text(stringResource(R.string.diary_cancel))
                 }
             },
