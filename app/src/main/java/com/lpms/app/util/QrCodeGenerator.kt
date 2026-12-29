@@ -81,6 +81,11 @@ object QrCodeGenerator {
 
     private fun truncateUtf8(bytes: ByteArray, maxBytes: Int): ByteArray {
         if (bytes.size <= maxBytes) return bytes
+        val asText = runCatching { String(bytes, Charsets.UTF_8) }.getOrNull()
+        if (asText != null) {
+            com.lpms.app.rust.LpmsRustCore.truncateUtf8BytesOrNull(asText, maxBytes)
+                ?.let { return it.toByteArray(Charsets.UTF_8) }
+        }
         var end = maxBytes
         // Back up over UTF-8 continuation bytes (10xxxxxx) so we never split a multi-byte character
         while (end > 0 && (bytes[end].toInt() and 0xC0) == 0x80) {

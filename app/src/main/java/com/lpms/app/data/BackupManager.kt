@@ -621,6 +621,8 @@ object BackupManager {
         val db = LpmsDatabase.getInstance(context)
         db.withTransaction {
             db.feeDao().deleteAll()
+            db.caseTaskDao().deleteAll()
+            db.caseWitnessDao().deleteAll()
             db.chunkDao().deleteAll()
             db.sourceDao().deleteAll()
             db.draftDao().deleteAll()

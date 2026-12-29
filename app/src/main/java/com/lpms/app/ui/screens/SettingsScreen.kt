@@ -212,6 +212,40 @@ fun SettingsScreen(
         }
     }
 
+    var autoBackupConfig by remember(context) {
+        mutableStateOf(com.lpms.app.data.AutoBackupScheduler.loadConfig(context))
+    }
+    val autoBackupFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            val uriStr = uri.toString()
+            com.lpms.app.data.AutoBackupScheduler.saveAndSchedule(
+                context = context,
+                enabled = true,
+                treeUri = uriStr,
+                intervalDays = 7,
+            )
+            autoBackupConfig = com.lpms.app.data.AutoBackupScheduler.loadConfig(context)
+            coroutineScope.launch {
+                val res = com.lpms.app.data.AutoBackupScheduler.runBackupToSafFolder(context, uriStr)
+                res.onSuccess { name ->
+                    autoBackupConfig = com.lpms.app.data.AutoBackupScheduler.loadConfig(context)
+                    snackbarHostState.showSnackbar("Auto-backup enabled & saved: $name")
+                }.onFailure { err ->
+                    snackbarHostState.showSnackbar(err.message ?: "Folder saved; initial backup failed.")
+                }
+            }
+        }
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
@@ -530,6 +564,33 @@ fun SettingsScreen(
                                 zipImportLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
                             },
                             testTag = "settings_import_zip_backup_row",
+                        )
+                        SettingsGroupDivider()
+                        SettingsSwitchRow(
+                            icon = Icons.Rounded.FolderCopy,
+                            iconTint = moduleColors.research.content,
+                            iconBg = moduleColors.research.container,
+                            title = "Weekly Auto-Backup (Local Folder)",
+                            subtitle = if (autoBackupConfig.treeUri.isNotBlank()) {
+                                "Every ${autoBackupConfig.intervalDays} days to selected folder"
+                            } else {
+                                "Tap to pick a safe folder for automatic weekly ZIP backups"
+                            },
+                            checked = autoBackupConfig.enabled && autoBackupConfig.treeUri.isNotBlank(),
+                            onCheckedChange = { enable ->
+                                if (enable && autoBackupConfig.treeUri.isBlank()) {
+                                    autoBackupFolderLauncher.launch(null)
+                                } else {
+                                    com.lpms.app.data.AutoBackupScheduler.saveAndSchedule(
+                                        context = context,
+                                        enabled = enable,
+                                        treeUri = autoBackupConfig.treeUri,
+                                        intervalDays = autoBackupConfig.intervalDays,
+                                    )
+                                    autoBackupConfig = com.lpms.app.data.AutoBackupScheduler.loadConfig(context)
+                                }
+                            },
+                            testTag = "settings_auto_backup_switch",
                         )
                         SettingsGroupDivider()
                         SettingsChoiceRow(

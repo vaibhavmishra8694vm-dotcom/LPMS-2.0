@@ -17,18 +17,9 @@ object ContactActions {
     }
 
     fun openWhatsApp(context: Context, phone: String, countryCode: String = "+91") {
-        val ccDigits = countryCode.filter { it.isDigit() }.ifBlank { "91" }
-        val localDigits = phone.filter { it.isDigit() }.trimStart('0')
-        if (localDigits.isEmpty()) return
-        val waNumber = if (phone.trim().startsWith("+")) {
-            phone.filter { it.isDigit() }
-        } else if (localDigits.length == 10 && ccDigits == "91") {
-            "91$localDigits"
-        } else if (localDigits.startsWith(ccDigits) && localDigits.length > 10) {
-            localDigits
-        } else {
-            "$ccDigits$localDigits"
-        }
+        val waNumber = com.lpms.app.rust.LpmsRustCore.buildWhatsAppNumberOrNull(phone, countryCode)
+            ?: buildWhatsAppNumberFallback(phone, countryCode)
+        if (waNumber.isEmpty()) return
         val uri = Uri.parse("https://wa.me/$waNumber")
         val intent = Intent(Intent.ACTION_VIEW, uri)
         runCatching { context.startActivity(intent) }
@@ -40,21 +31,30 @@ object ContactActions {
         message: String,
         countryCode: String = "+91",
     ) {
-        val ccDigits = countryCode.filter { it.isDigit() }.ifBlank { "91" }
-        val localDigits = phone.filter { it.isDigit() }.trimStart('0')
+        val waNumber = com.lpms.app.rust.LpmsRustCore.buildWhatsAppNumberOrNull(phone, countryCode)
+            ?: buildWhatsAppNumberFallback(phone, countryCode)
         val encoded = Uri.encode(message)
-        val url = if (localDigits.isEmpty()) {
+        val url = if (waNumber.isEmpty()) {
             "https://wa.me/?text=$encoded"
         } else {
-            val waNumber = when {
-                phone.trim().startsWith("+") -> phone.filter { it.isDigit() }
-                localDigits.length == 10 && ccDigits == "91" -> "91$localDigits"
-                localDigits.startsWith(ccDigits) && localDigits.length > 10 -> localDigits
-                else -> "$ccDigits$localDigits"
-            }
             "https://wa.me/$waNumber?text=$encoded"
         }
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    }
+
+    private fun buildWhatsAppNumberFallback(phone: String, countryCode: String): String {
+        val ccDigits = countryCode.filter { it.isDigit() }.ifBlank { "91" }
+        val localDigits = phone.filter { it.isDigit() }.trimStart('0')
+        if (localDigits.isEmpty()) return ""
+        return if (phone.trim().startsWith("+")) {
+            phone.filter { it.isDigit() }
+        } else if (localDigits.length == 10 && ccDigits == "91") {
+            "91$localDigits"
+        } else if (localDigits.startsWith(ccDigits) && localDigits.length > 10) {
+            localDigits
+        } else {
+            "$ccDigits$localDigits"
+        }
     }
 
     fun buildWhatsAppUpdateMessage(

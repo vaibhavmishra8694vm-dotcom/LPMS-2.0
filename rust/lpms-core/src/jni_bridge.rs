@@ -6,10 +6,11 @@ use std::ffi::c_void;
 use std::slice;
 
 use crate::{
-    cnr_parser, conflict_check, diary_date, emoji_matcher, encrypted_backup, json_escape,
-    key_facts, law_converter, legal_query, limitation, model_catalog, normalize_digits, sanitizer,
-    search, section_finder, split_parties_text, text_quality, timeline, vcard, whatsapp_templates,
-    VERSION,
+    clash_detector, cnr_parser, conflict_check, court_fee, court_slips, diary_date, draft_utils,
+    emoji_matcher, encrypted_backup, exhibit_index, fee_analytics, json_escape, key_facts,
+    law_converter, legal_glossary, legal_query, limitation, model_catalog, normalize_digits,
+    phone_vcard, sanitizer, search, section_finder, split_parties_text, text_quality, timeline,
+    vcard, whatsapp_templates, VERSION,
 };
 
 type JNIEnv = *mut *const *const c_void;
@@ -539,4 +540,231 @@ pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeIsEncryp
 ) -> JBoolean {
     let data = read_jbytes(env, blob);
     if encrypted_backup::is_encrypted_backup(&data) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeCourtFeeStatesJson(
+    env: JNIEnv,
+    _cls: JObject,
+) -> JString {
+    new_jstring(env, &court_fee::state_options_json())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeCalculateCourtFeeJson(
+    env: JNIEnv,
+    _cls: JObject,
+    state_code: JString,
+    suit_value: f64,
+) -> JString {
+    let code = read_jstring(env, state_code);
+    new_jstring(env, &court_fee::calculate_court_fee_json(&code, suit_value))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeCalculateInterestJson(
+    env: JNIEnv,
+    _cls: JObject,
+    principal: f64,
+    annual_rate_pct: f64,
+    start_iso: JString,
+    end_iso: JString,
+    compound: JBoolean,
+) -> JString {
+    let s = read_jstring(env, start_iso);
+    let e = read_jstring(env, end_iso);
+    new_jstring(
+        env,
+        &court_fee::calculate_interest_json(principal, annual_rate_pct, &s, &e, compound != 0),
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeCalculateArrearsJson(
+    env: JNIEnv,
+    _cls: JObject,
+    monthly_amount: f64,
+    months: i64,
+    paid: f64,
+) -> JString {
+    new_jstring(env, &court_fee::calculate_arrears_json(monthly_amount, months, paid))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeDetectClashesJson(
+    env: JNIEnv,
+    _cls: JObject,
+    hearings_tsv: JString,
+) -> JString {
+    let tsv = read_jstring(env, hearings_tsv);
+    new_jstring(env, &clash_detector::detect_clashes_json(&tsv))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeSearchGlossaryJson(
+    env: JNIEnv,
+    _cls: JObject,
+    query: JString,
+    category_filter: JString,
+) -> JString {
+    let q = read_jstring(env, query);
+    let cat = read_jstring(env, category_filter);
+    new_jstring(env, &legal_glossary::search_glossary_json(&q, &cat))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeDraftSnippetsJson(
+    env: JNIEnv,
+    _cls: JObject,
+) -> JString {
+    new_jstring(env, &legal_glossary::draft_snippets_json())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeGroupCauseListJson(
+    env: JNIEnv,
+    _cls: JObject,
+    date_display: JString,
+    entries_tsv: JString,
+) -> JString {
+    let d = read_jstring(env, date_display);
+    let tsv = read_jstring(env, entries_tsv);
+    new_jstring(env, &court_slips::group_cause_list_json(&d, &tsv))
+}
+
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeBuildCourtSlipText(
+    env: JNIEnv,
+    _cls: JObject,
+    slip_type: JString,
+    lang: JString,
+    court: JString,
+    case_number: JString,
+    petitioner: JString,
+    respondent: JString,
+    our_side: JString,
+    hearing_date: JString,
+    reason: JString,
+    advocate_name: JString,
+    bar_no: JString,
+    office_address: JString,
+    mobile: JString,
+) -> JString {
+    let out = court_slips::build_court_slip_text(
+        &read_jstring(env, slip_type),
+        &read_jstring(env, lang),
+        &read_jstring(env, court),
+        &read_jstring(env, case_number),
+        &read_jstring(env, petitioner),
+        &read_jstring(env, respondent),
+        &read_jstring(env, our_side),
+        &read_jstring(env, hearing_date),
+        &read_jstring(env, reason),
+        &read_jstring(env, advocate_name),
+        &read_jstring(env, bar_no),
+        &read_jstring(env, office_address),
+        &read_jstring(env, mobile),
+    );
+    new_jstring(env, &out)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeAnalyzeFeesJson(
+    env: JNIEnv,
+    _cls: JObject,
+    entries_tsv: JString,
+) -> JString {
+    let tsv = read_jstring(env, entries_tsv);
+    new_jstring(env, &fee_analytics::analyze_fees_json(&tsv))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeSuggestNextExhibit(
+    env: JNIEnv,
+    _cls: JObject,
+    existing_marks: JString,
+    kind: JString,
+) -> JString {
+    let em = read_jstring(env, existing_marks);
+    let k = read_jstring(env, kind);
+    new_jstring(env, &exhibit_index::suggest_next_exhibit(&em, &k))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeBuildWhatsAppNumber(
+    env: JNIEnv,
+    _cls: JObject,
+    phone: JString,
+    country_code: JString,
+) -> JString {
+    let p = read_jstring(env, phone);
+    let cc = read_jstring(env, country_code);
+    new_jstring(env, &phone_vcard::build_whatsapp_number(&p, &cc))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeFormatPhoneWithCode(
+    env: JNIEnv,
+    _cls: JObject,
+    country_code: JString,
+    phone: JString,
+) -> JString {
+    let cc = read_jstring(env, country_code);
+    let p = read_jstring(env, phone);
+    new_jstring(env, &phone_vcard::format_phone_with_code(&cc, &p))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeTruncateUtf8Bytes(
+    env: JNIEnv,
+    _cls: JObject,
+    input: JString,
+    max_bytes: i32,
+) -> JString {
+    let s = read_jstring(env, input);
+    new_jstring(env, &phone_vcard::truncate_utf8_bytes(&s, max_bytes.max(0) as usize))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeComputeNextParagraphNumber(
+    env: JNIEnv,
+    _cls: JObject,
+    body: JString,
+) -> i32 {
+    let s = read_jstring(env, body);
+    draft_utils::compute_next_paragraph_number(&s)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeBuildSafePdfFileName(
+    env: JNIEnv,
+    _cls: JObject,
+    case_number: JString,
+    case_id: i64,
+) -> JString {
+    let cn = read_jstring(env, case_number);
+    new_jstring(env, &draft_utils::build_safe_pdf_file_name(&cn, case_id))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeDaysBetweenIso(
+    env: JNIEnv,
+    _cls: JObject,
+    start_iso: JString,
+    end_iso: JString,
+) -> i64 {
+    let s = read_jstring(env, start_iso);
+    let e = read_jstring(env, end_iso);
+    draft_utils::days_between_iso(&s, &e)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeFormatTableDate(
+    env: JNIEnv,
+    _cls: JObject,
+    iso_date: JString,
+) -> JString {
+    let s = read_jstring(env, iso_date);
+    new_jstring(env, &draft_utils::format_table_date(&s))
 }

@@ -132,8 +132,23 @@ fun LegalToolsScreen(
     BackHandler(enabled = !isDrawerOpen, onBack = onNavigateBack)
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("IPC↔BNS", "Limitation", "CNR Parser", "Conflict Check")
+    val tabs = listOf(
+        "IPC↔BNS",
+        "Limitation",
+        "CNR Parser",
+        "Conflict Check",
+        "Court Fee",
+        "Glossary",
+        "Fee Stats",
+    )
+
+    fun copyToClipboard(text: String, msg: String) {
+        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cb?.setPrimaryClip(ClipData.newPlainText("LPMS", text))
+        scope.launch { snackbarHostState.showSnackbar(msg) }
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -169,6 +184,9 @@ fun LegalToolsScreen(
                 1 -> LimitationCalculatorTab()
                 2 -> CnrParserTab(onCreateCaseFromParsed = onCreateCaseFromParsed)
                 3 -> ConflictCheckTab()
+                4 -> CourtFeeInterestTab()
+                5 -> GlossarySnippetsTab(onCopy = ::copyToClipboard)
+                6 -> FeeAnalyticsTab()
             }
         }
     }
