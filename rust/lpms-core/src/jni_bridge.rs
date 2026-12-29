@@ -6,11 +6,13 @@ use std::ffi::c_void;
 use std::slice;
 
 use crate::{
-    clash_detector, cnr_parser, conflict_check, court_fee, court_slips, diary_date, draft_utils,
-    emoji_matcher, encrypted_backup, exhibit_index, fee_analytics, json_escape, key_facts,
-    law_converter, legal_glossary, legal_query, limitation, model_catalog, normalize_digits,
-    phone_vcard, sanitizer, search, section_finder, split_parties_text, text_quality, timeline,
-    vcard, whatsapp_templates, VERSION,
+    backup_codec, case_summary, clash_detector, cnr_parser, conflict_check, constitution,
+    court_fee, court_slips, cpc_orders, diary_date, draft_templates, draft_utils, emoji_matcher,
+    encrypted_backup, exhibit_index, fee_analytics, gemini_codec, json_escape, key_facts,
+    law_converter, legal_glossary, legal_query, limitation, limitation_schedule, model_catalog,
+    normalize_digits, offence_matrix, pdf_writer, phone_vcard, qr_engine, sanitizer, search,
+    section_finder, split_parties_text, summarizer, text_quality, timeline, vcard,
+    whatsapp_templates, zip_archive, VERSION,
 };
 
 type JNIEnv = *mut *const *const c_void;
@@ -767,4 +769,231 @@ pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeFormatTa
 ) -> JString {
     let s = read_jstring(env, iso_date);
     new_jstring(env, &draft_utils::format_table_date(&s))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeIsSafeZipEntryName(
+    env: JNIEnv,
+    _cls: JObject,
+    name: JString,
+) -> JBoolean {
+    let s = read_jstring(env, name);
+    if zip_archive::is_safe_entry_name(&s) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeCrc32(
+    env: JNIEnv,
+    _cls: JObject,
+    data: JByteArray,
+) -> i64 {
+    let bytes = read_jbytes(env, data);
+    zip_archive::crc32(&bytes) as i64
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeBuildCaseReportPdf(
+    env: JNIEnv,
+    _cls: JObject,
+    title: JString,
+    subtitle: JString,
+    body_text: JString,
+    footer: JString,
+) -> JByteArray {
+    let pdf = pdf_writer::build_case_report_pdf(
+        &read_jstring(env, title),
+        &read_jstring(env, subtitle),
+        &read_jstring(env, body_text),
+        &read_jstring(env, footer),
+    );
+    new_jbytes(env, &pdf)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeEncodeQrSvg(
+    env: JNIEnv,
+    _cls: JObject,
+    payload: JString,
+) -> JString {
+    let s = read_jstring(env, payload);
+    new_jstring(env, &qr_engine::encode_qr_svg(&s).unwrap_or_default())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeBuildGeminiRequestJson(
+    env: JNIEnv,
+    _cls: JObject,
+    system_instruction: JString,
+    user_prompt: JString,
+    max_output_tokens: i32,
+    temperature: f32,
+) -> JString {
+    let req = gemini_codec::build_generate_request_json(
+        &read_jstring(env, system_instruction),
+        &read_jstring(env, user_prompt),
+        max_output_tokens,
+        temperature,
+    );
+    new_jstring(env, &req)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeClassifyGeminiErrorJson(
+    env: JNIEnv,
+    _cls: JObject,
+    status_code: i32,
+    body: JString,
+) -> JString {
+    let b = read_jstring(env, body);
+    new_jstring(env, &gemini_codec::classify_http_error_json(status_code, &b))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeValidateBackupJson(
+    env: JNIEnv,
+    _cls: JObject,
+    json: JString,
+) -> JString {
+    let s = read_jstring(env, json);
+    new_jstring(env, &backup_codec::validate_backup_json(&s))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeSummarizeTextJson(
+    env: JNIEnv,
+    _cls: JObject,
+    text: JString,
+    max_sentences: i32,
+) -> JString {
+    let s = read_jstring(env, text);
+    new_jstring(env, &summarizer::summarize_json(&s, max_sentences.max(1) as usize))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeListDraftTemplatesJson(
+    env: JNIEnv,
+    _cls: JObject,
+) -> JString {
+    new_jstring(env, &draft_templates::list_templates_json())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeGetDraftTemplateSkeleton(
+    env: JNIEnv,
+    _cls: JObject,
+    template_type: JString,
+) -> JString {
+    let t = read_jstring(env, template_type);
+    new_jstring(env, draft_templates::get_template_skeleton(&t))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeBuildNotebookTitle(
+    env: JNIEnv,
+    _cls: JObject,
+    case_number: JString,
+    parties: JString,
+) -> JString {
+    let out = case_summary::build_notebook_title(&read_jstring(env, case_number), &read_jstring(env, parties));
+    new_jstring(env, &out)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeBuildDocumentSourceTitle(
+    env: JNIEnv,
+    _cls: JObject,
+    title: JString,
+    doc_type: JString,
+) -> JString {
+    let out = case_summary::build_document_source_title(&read_jstring(env, title), &read_jstring(env, doc_type));
+    new_jstring(env, &out)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeBuildPinnedNoteSourceTitle(
+    env: JNIEnv,
+    _cls: JObject,
+    note_text: JString,
+) -> JString {
+    let out = case_summary::build_pinned_note_source_title(&read_jstring(env, note_text));
+    new_jstring(env, &out)
+}
+
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeBuildCaseSummaryText(
+    env: JNIEnv,
+    _cls: JObject,
+    case_number: JString,
+    court: JString,
+    case_type: JString,
+    parties: JString,
+    our_side: JString,
+    client_name: JString,
+    filing_date: JString,
+    stage: JString,
+    status: JString,
+    disposal_date: JString,
+    notes: JString,
+    hearings_tsv: JString,
+) -> JString {
+    let out = case_summary::build_case_summary_text(
+        &read_jstring(env, case_number),
+        &read_jstring(env, court),
+        &read_jstring(env, case_type),
+        &read_jstring(env, parties),
+        &read_jstring(env, our_side),
+        &read_jstring(env, client_name),
+        &read_jstring(env, filing_date),
+        &read_jstring(env, stage),
+        &read_jstring(env, status),
+        &read_jstring(env, disposal_date),
+        &read_jstring(env, notes),
+        &read_jstring(env, hearings_tsv),
+    );
+    new_jstring(env, &out)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeSearchOffencesJson(
+    env: JNIEnv,
+    _cls: JObject,
+    query: JString,
+    filter: JString,
+) -> JString {
+    new_jstring(
+        env,
+        &offence_matrix::search_offences_json(&read_jstring(env, query), &read_jstring(env, filter)),
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeSearchCpcOrdersJson(
+    env: JNIEnv,
+    _cls: JObject,
+    query: JString,
+) -> JString {
+    new_jstring(env, &cpc_orders::search_cpc_orders_json(&read_jstring(env, query)))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeSearchConstitutionJson(
+    env: JNIEnv,
+    _cls: JObject,
+    query: JString,
+) -> JString {
+    new_jstring(env, &constitution::search_constitution_json(&read_jstring(env, query)))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeSearchLimitationScheduleJson(
+    env: JNIEnv,
+    _cls: JObject,
+    query: JString,
+    category: JString,
+) -> JString {
+    new_jstring(
+        env,
+        &limitation_schedule::search_schedule_json(&read_jstring(env, query), &read_jstring(env, category)),
+    )
 }

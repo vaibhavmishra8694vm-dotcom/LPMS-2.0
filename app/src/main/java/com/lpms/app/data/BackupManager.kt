@@ -283,6 +283,12 @@ object BackupManager {
     suspend fun importBackupFromUri(context: Context, uri: Uri): BackupSummary = withContext(Dispatchers.IO) {
         val jsonText = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
             ?: throw IllegalStateException("Could not read backup file")
+        com.lpms.app.rust.LpmsRustCore.validateBackupJsonOrNull(jsonText)?.let { validationJson ->
+            val vObj = runCatching { JSONObject(validationJson) }.getOrNull()
+            if (vObj != null && !vObj.optBoolean("valid", true)) {
+                throw IllegalArgumentException(vObj.optString("error", "Invalid LPMS backup file."))
+            }
+        }
         val root = JSONObject(jsonText)
         if (optNonNullString(root, "app") != "LPMS") {
             throw IllegalArgumentException("This file is not a valid LPMS backup.")

@@ -178,6 +178,9 @@ object ZipBackupManager {
                         zis.closeEntry()
                         continue
                     }
+                    if (!LpmsRustCore.isSafeZipEntryName(entry.name)) {
+                        throw SecurityException("Blocked unsafe path in backup archive.")
+                    }
                     val target = File(stageDir, entry.name)
                     if (!target.canonicalPath.startsWith(stageCanonical)) {
                         throw SecurityException("Blocked unsafe path in backup archive.")

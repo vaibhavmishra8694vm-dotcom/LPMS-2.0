@@ -198,6 +198,78 @@ object LpmsRustCore {
     @JvmStatic
     external fun nativeFormatTableDate(isoDate: String): String
 
+    @JvmStatic
+    external fun nativeIsSafeZipEntryName(name: String): Boolean
+
+    @JvmStatic
+    external fun nativeCrc32(data: ByteArray): Long
+
+    @JvmStatic
+    external fun nativeBuildCaseReportPdf(title: String, subtitle: String, bodyText: String, footer: String): ByteArray?
+
+    @JvmStatic
+    external fun nativeEncodeQrSvg(payload: String): String
+
+    @JvmStatic
+    external fun nativeBuildGeminiRequestJson(
+        systemInstruction: String,
+        userPrompt: String,
+        maxOutputTokens: Int,
+        temperature: Float,
+    ): String
+
+    @JvmStatic
+    external fun nativeClassifyGeminiErrorJson(statusCode: Int, body: String): String
+
+    @JvmStatic
+    external fun nativeValidateBackupJson(json: String): String
+
+    @JvmStatic
+    external fun nativeSummarizeTextJson(text: String, maxSentences: Int): String
+
+    @JvmStatic
+    external fun nativeListDraftTemplatesJson(): String
+
+    @JvmStatic
+    external fun nativeGetDraftTemplateSkeleton(templateType: String): String
+
+    @JvmStatic
+    external fun nativeBuildNotebookTitle(caseNumber: String, parties: String): String
+
+    @JvmStatic
+    external fun nativeBuildDocumentSourceTitle(title: String, docType: String): String
+
+    @JvmStatic
+    external fun nativeBuildPinnedNoteSourceTitle(noteText: String): String
+
+    @JvmStatic
+    external fun nativeBuildCaseSummaryText(
+        caseNumber: String,
+        court: String,
+        caseType: String,
+        parties: String,
+        ourSide: String,
+        clientName: String,
+        filingDate: String,
+        stage: String,
+        status: String,
+        disposalDate: String,
+        notes: String,
+        hearingsTsv: String,
+    ): String
+
+    @JvmStatic
+    external fun nativeSearchOffencesJson(query: String, filter: String): String
+
+    @JvmStatic
+    external fun nativeSearchCpcOrdersJson(query: String): String
+
+    @JvmStatic
+    external fun nativeSearchConstitutionJson(query: String): String
+
+    @JvmStatic
+    external fun nativeSearchLimitationScheduleJson(query: String, category: String): String
+
     fun versionOrNull(): String? = if (loaded) runCatching { nativeVersion() }.getOrNull() else null
 
     fun normalizeDigitsOrNull(input: String): String? =
@@ -366,4 +438,92 @@ object LpmsRustCore {
 
     fun formatTableDateOrNull(isoDate: String): String? =
         if (loaded) runCatching { nativeFormatTableDate(isoDate) }.getOrNull() else null
+
+    fun isSafeZipEntryName(name: String): Boolean =
+        if (loaded) {
+            runCatching { nativeIsSafeZipEntryName(name) }.getOrDefault(false)
+        } else {
+            name.isNotEmpty() && !name.startsWith("/") && !name.startsWith("\\") &&
+                !name.contains('\u0000') && !name.replace('\\', '/').split('/').contains("..")
+        }
+
+    fun crc32OrNull(data: ByteArray): Long? =
+        if (loaded) runCatching { nativeCrc32(data) }.getOrNull() else null
+
+    fun buildCaseReportPdfOrNull(title: String, subtitle: String, bodyText: String, footer: String): ByteArray? =
+        if (loaded) runCatching { nativeBuildCaseReportPdf(title, subtitle, bodyText, footer) }.getOrNull() else null
+
+    fun encodeQrSvgOrNull(payload: String): String? =
+        if (loaded) runCatching { nativeEncodeQrSvg(payload) }.getOrNull()?.takeIf { it.isNotEmpty() } else null
+
+    fun buildGeminiRequestJsonOrNull(
+        systemInstruction: String,
+        userPrompt: String,
+        maxOutputTokens: Int,
+        temperature: Float,
+    ): String? = if (loaded) {
+        runCatching { nativeBuildGeminiRequestJson(systemInstruction, userPrompt, maxOutputTokens, temperature) }.getOrNull()
+    } else {
+        null
+    }
+
+    fun classifyGeminiErrorJsonOrNull(statusCode: Int, body: String): String? =
+        if (loaded) runCatching { nativeClassifyGeminiErrorJson(statusCode, body) }.getOrNull() else null
+
+    fun validateBackupJsonOrNull(json: String): String? =
+        if (loaded) runCatching { nativeValidateBackupJson(json) }.getOrNull() else null
+
+    fun summarizeTextJsonOrNull(text: String, maxSentences: Int = 5): String? =
+        if (loaded) runCatching { nativeSummarizeTextJson(text, maxSentences) }.getOrNull() else null
+
+    fun listDraftTemplatesJsonOrNull(): String? =
+        if (loaded) runCatching { nativeListDraftTemplatesJson() }.getOrNull() else null
+
+    fun getDraftTemplateSkeletonOrNull(templateType: String): String? =
+        if (loaded) runCatching { nativeGetDraftTemplateSkeleton(templateType) }.getOrNull() else null
+
+    fun buildNotebookTitleOrNull(caseNumber: String, parties: String): String? =
+        if (loaded) runCatching { nativeBuildNotebookTitle(caseNumber, parties) }.getOrNull() else null
+
+    fun buildDocumentSourceTitleOrNull(title: String, docType: String): String? =
+        if (loaded) runCatching { nativeBuildDocumentSourceTitle(title, docType) }.getOrNull() else null
+
+    fun buildPinnedNoteSourceTitleOrNull(noteText: String): String? =
+        if (loaded) runCatching { nativeBuildPinnedNoteSourceTitle(noteText) }.getOrNull() else null
+
+    fun buildCaseSummaryTextOrNull(
+        caseNumber: String,
+        court: String,
+        caseType: String,
+        parties: String,
+        ourSide: String,
+        clientName: String,
+        filingDate: String,
+        stage: String,
+        status: String,
+        disposalDate: String,
+        notes: String,
+        hearingsTsv: String,
+    ): String? = if (loaded) {
+        runCatching {
+            nativeBuildCaseSummaryText(
+                caseNumber, court, caseType, parties, ourSide, clientName,
+                filingDate, stage, status, disposalDate, notes, hearingsTsv,
+            )
+        }.getOrNull()
+    } else {
+        null
+    }
+
+    fun searchOffencesJsonOrNull(query: String, filter: String): String? =
+        if (loaded) runCatching { nativeSearchOffencesJson(query, filter) }.getOrNull() else null
+
+    fun searchCpcOrdersJsonOrNull(query: String): String? =
+        if (loaded) runCatching { nativeSearchCpcOrdersJson(query) }.getOrNull() else null
+
+    fun searchConstitutionJsonOrNull(query: String): String? =
+        if (loaded) runCatching { nativeSearchConstitutionJson(query) }.getOrNull() else null
+
+    fun searchLimitationScheduleJsonOrNull(query: String, category: String): String? =
+        if (loaded) runCatching { nativeSearchLimitationScheduleJson(query, category) }.getOrNull() else null
 }

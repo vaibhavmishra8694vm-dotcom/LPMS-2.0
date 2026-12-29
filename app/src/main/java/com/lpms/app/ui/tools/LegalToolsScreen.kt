@@ -142,6 +142,7 @@ fun LegalToolsScreen(
         "Court Fee",
         "Glossary",
         "Fee Stats",
+        "Bare Acts",
     )
 
     fun copyToClipboard(text: String, msg: String) {
@@ -187,6 +188,7 @@ fun LegalToolsScreen(
                 4 -> CourtFeeInterestTab()
                 5 -> GlossarySnippetsTab(onCopy = ::copyToClipboard)
                 6 -> FeeAnalyticsTab()
+                7 -> BareActsReferenceTab()
             }
         }
     }
