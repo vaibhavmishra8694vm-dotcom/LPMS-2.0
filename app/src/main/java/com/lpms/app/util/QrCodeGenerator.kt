@@ -95,9 +95,28 @@ object QrCodeGenerator {
     }
 
     fun buildVCard(profile: AdvocateProfileEntity): String {
+        val fn = profile.formattedAdvocateName.ifBlank { "Advocate" }
+        val url = profile.website.trim().let {
+            if (it.isEmpty()) ""
+            else if (it.startsWith("http://", true) || it.startsWith("https://", true)) it
+            else "https://$it"
+        }
+        val cleanAddr = profile.officeAddress.trim()
+            .replace("\r\n", ", ").replace("\r", ", ").replace("\n", ", ")
+        com.lpms.app.rust.LpmsRustCore.buildAdvocateVCardOrNull(
+            fullName = fn,
+            designation = profile.designation,
+            mobile = profile.fullMobile,
+            altMobile = profile.fullAlternateMobile,
+            email = profile.email,
+            website = url,
+            officeAddress = cleanAddr,
+            barNo = profile.barCouncilNo,
+            maxBytes = 0,
+        )?.let { return it }
+
         val sb = StringBuilder()
         sb.append("BEGIN:VCARD\nVERSION:3.0\n")
-        val fn = profile.formattedAdvocateName.ifBlank { "Advocate" }
         sb.append("FN:").append(escapeVCard(fn)).append('\n')
         if (profile.designation.isNotBlank()) {
             sb.append("TITLE:").append(escapeVCard(profile.designation.trim())).append('\n')
@@ -111,14 +130,10 @@ object QrCodeGenerator {
         if (profile.email.isNotBlank()) {
             sb.append("EMAIL:").append(escapeVCard(profile.email.trim())).append('\n')
         }
-        if (profile.website.isNotBlank()) {
-            val url = profile.website.trim().let {
-                if (it.startsWith("http://", true) || it.startsWith("https://", true)) it else "https://$it"
-            }
+        if (url.isNotEmpty()) {
             sb.append("URL:").append(escapeVCard(url)).append('\n')
         }
-        if (profile.officeAddress.isNotBlank()) {
-            val cleanAddr = profile.officeAddress.trim().replace("\r\n", ", ").replace("\r", ", ").replace("\n", ", ")
+        if (cleanAddr.isNotEmpty()) {
             sb.append("ADR:;;").append(escapeVCard(cleanAddr)).append(";;;;\n")
         }
         if (profile.barCouncilNo.isNotBlank()) {

@@ -6,13 +6,16 @@ use std::ffi::c_void;
 use std::slice;
 
 use crate::{
-    backup_codec, case_summary, clash_detector, cnr_parser, conflict_check, constitution,
-    court_fee, court_slips, cpc_orders, diary_date, draft_templates, draft_utils, emoji_matcher,
-    encrypted_backup, exhibit_index, fee_analytics, gemini_codec, json_escape, key_facts,
-    law_converter, legal_glossary, legal_query, limitation, limitation_schedule, model_catalog,
-    normalize_digits, offence_matrix, pdf_writer, phone_vcard, qr_engine, sanitizer, search,
-    section_finder, split_parties_text, summarizer, text_quality, timeline, vcard,
-    whatsapp_templates, zip_archive, VERSION,
+    advocate_card, backup_codec, bnss_procedures, bsa_evidence, case_analytics, case_filter,
+    case_summary, clash_detector, cnr_parser, conflict_check, constitution, court_fee,
+    court_slips, cpc_orders, csv_export, diary_calendar, diary_date, document_parser,
+    draft_templates, draft_utils, emoji_matcher, encrypted_backup, exhibit_index,
+    family_property_acts, fee_analytics, gemini_codec, json_escape, key_facts,
+    landmark_judgments, law_converter, legal_glossary, legal_query, limitation,
+    limitation_schedule, markdown_formatter, model_catalog, normalize_digits, offence_matrix,
+    pdf_writer, phone_vcard, qr_engine, sanitizer, search, search_ranker, section_finder,
+    split_parties_text, summarizer, text_quality, timeline, vcard, whatsapp_templates,
+    zip_archive, VERSION,
 };
 
 type JNIEnv = *mut *const *const c_void;
@@ -996,4 +999,245 @@ pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeSearchLi
         env,
         &limitation_schedule::search_schedule_json(&read_jstring(env, query), &read_jstring(env, category)),
     )
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeAnalyzePortfolioJson(
+    env: JNIEnv,
+    _cls: JObject,
+    cases_tsv: JString,
+    today_iso: JString,
+) -> JString {
+    new_jstring(
+        env,
+        &case_analytics::analyze_portfolio_json(&read_jstring(env, cases_tsv), &read_jstring(env, today_iso)),
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeParseCaseNumberJson(
+    env: JNIEnv,
+    _cls: JObject,
+    raw: JString,
+) -> JString {
+    new_jstring(env, &document_parser::parse_case_number_json(&read_jstring(env, raw)))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeExpandCourtAbbrJson(
+    env: JNIEnv,
+    _cls: JObject,
+    input: JString,
+) -> JString {
+    new_jstring(env, &document_parser::expand_court_abbr_json(&read_jstring(env, input)))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeBuildHighlightedSnippetJson(
+    env: JNIEnv,
+    _cls: JObject,
+    text: JString,
+    query: JString,
+    window_chars: i32,
+) -> JString {
+    new_jstring(
+        env,
+        &search_ranker::build_highlighted_snippet_json(
+            &read_jstring(env, text),
+            &read_jstring(env, query),
+            window_chars.max(60) as usize,
+        ),
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeRankCandidatesJson(
+    env: JNIEnv,
+    _cls: JObject,
+    query: JString,
+    candidates_tsv: JString,
+    limit: i32,
+) -> JString {
+    new_jstring(
+        env,
+        &search_ranker::rank_candidates_json(
+            &read_jstring(env, query),
+            &read_jstring(env, candidates_tsv),
+            limit.max(1) as usize,
+        ),
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeTsvToSafeCsv(
+    env: JNIEnv,
+    _cls: JObject,
+    tsv: JString,
+) -> JString {
+    new_jstring(env, &csv_export::tsv_to_safe_csv(&read_jstring(env, tsv)))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeCountWorkingDaysJson(
+    env: JNIEnv,
+    _cls: JObject,
+    start_iso: JString,
+    end_iso: JString,
+    holidays_csv: JString,
+) -> JString {
+    new_jstring(
+        env,
+        &diary_calendar::count_working_days_json(
+            &read_jstring(env, start_iso),
+            &read_jstring(env, end_iso),
+            &read_jstring(env, holidays_csv),
+        ),
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeAddWorkingDaysIso(
+    env: JNIEnv,
+    _cls: JObject,
+    start_iso: JString,
+    working_days: i64,
+    holidays_csv: JString,
+) -> JString {
+    new_jstring(
+        env,
+        &diary_calendar::add_working_days_iso(
+            &read_jstring(env, start_iso),
+            working_days,
+            &read_jstring(env, holidays_csv),
+        ),
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeMonthGridJson(
+    env: JNIEnv,
+    _cls: JObject,
+    year: i32,
+    month_zero_based: i32,
+) -> JString {
+    new_jstring(env, &diary_calendar::month_grid_json(year, month_zero_based.max(0) as u32))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeMarkdownToWhatsApp(
+    env: JNIEnv,
+    _cls: JObject,
+    markdown: JString,
+) -> JString {
+    new_jstring(env, &markdown_formatter::to_whatsapp_text(&read_jstring(env, markdown)))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeMarkdownToSafeHtml(
+    env: JNIEnv,
+    _cls: JObject,
+    markdown: JString,
+) -> JString {
+    new_jstring(env, &markdown_formatter::to_safe_html(&read_jstring(env, markdown)))
+}
+
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeBuildAdvocateVCard(
+    env: JNIEnv,
+    _cls: JObject,
+    full_name: JString,
+    designation: JString,
+    mobile: JString,
+    alt_mobile: JString,
+    email: JString,
+    website: JString,
+    office_address: JString,
+    bar_no: JString,
+    max_bytes: i32,
+) -> JString {
+    new_jstring(
+        env,
+        &advocate_card::build_advocate_vcard(
+            &read_jstring(env, full_name),
+            &read_jstring(env, designation),
+            &read_jstring(env, mobile),
+            &read_jstring(env, alt_mobile),
+            &read_jstring(env, email),
+            &read_jstring(env, website),
+            &read_jstring(env, office_address),
+            &read_jstring(env, bar_no),
+            max_bytes.max(0) as usize,
+        ),
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeFilterAndSortCasesJson(
+    env: JNIEnv,
+    _cls: JObject,
+    cases_tsv: JString,
+    query: JString,
+    status_filter: JString,
+    type_filter: JString,
+    sort_by: JString,
+) -> JString {
+    new_jstring(
+        env,
+        &case_filter::filter_and_sort_cases_json(
+            &read_jstring(env, cases_tsv),
+            &read_jstring(env, query),
+            &read_jstring(env, status_filter),
+            &read_jstring(env, type_filter),
+            &read_jstring(env, sort_by),
+        ),
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeSearchBnssProceduresJson(
+    env: JNIEnv,
+    _cls: JObject,
+    query: JString,
+) -> JString {
+    new_jstring(env, &bnss_procedures::search_procedures_json(&read_jstring(env, query)))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeSearchBsaEvidenceJson(
+    env: JNIEnv,
+    _cls: JObject,
+    query: JString,
+) -> JString {
+    new_jstring(env, &bsa_evidence::search_evidence_json(&read_jstring(env, query)))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeGetS63Checklist(
+    env: JNIEnv,
+    _cls: JObject,
+) -> JString {
+    new_jstring(env, bsa_evidence::S63_CHECKLIST)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeSearchLandmarksJson(
+    env: JNIEnv,
+    _cls: JObject,
+    query: JString,
+    topic_filter: JString,
+) -> JString {
+    new_jstring(
+        env,
+        &landmark_judgments::search_landmarks_json(&read_jstring(env, query), &read_jstring(env, topic_filter)),
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_lpms_app_rust_LpmsRustCore_nativeSearchFamilyPropertyActsJson(
+    env: JNIEnv,
+    _cls: JObject,
+    query: JString,
+) -> JString {
+    new_jstring(env, &family_property_acts::search_acts_json(&read_jstring(env, query)))
 }
