@@ -68,11 +68,18 @@ object PdfExporter {
         val dir = File(context.cacheDir, "shared_pdfs").apply { mkdirs() }
         val fileName = buildSafeFileName(filePrefix)
         val outFile = File(dir, fileName)
-        writePdfDocument(
-            notebookTitle = notebookTitle,
-            sections = sections,
-            outStream = FileOutputStream(outFile),
-        )
+        try {
+            FileOutputStream(outFile).use { out ->
+                writePdfDocument(
+                    notebookTitle = notebookTitle,
+                    sections = sections,
+                    outStream = out,
+                )
+            }
+        } catch (t: Throwable) {
+            outFile.delete()
+            throw t
+        }
         outFile
     }
 
@@ -88,7 +95,9 @@ object PdfExporter {
             putExtra(Intent.EXTRA_SUBJECT, pdfFile.nameWithoutExtension)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, chooserTitle))
+        runCatching {
+            context.startActivity(Intent.createChooser(intent, chooserTitle))
+        }
     }
 
     /**
@@ -136,11 +145,18 @@ object PdfExporter {
                 ?: File(context.cacheDir, "shared_pdfs").apply { mkdirs() }
             if (!targetDir.exists()) targetDir.mkdirs()
             val outFile = File(targetDir, fileName)
-            writePdfDocument(
-                notebookTitle = notebookTitle,
-                sections = sections,
-                outStream = FileOutputStream(outFile),
-            )
+            try {
+                FileOutputStream(outFile).use { out ->
+                    writePdfDocument(
+                        notebookTitle = notebookTitle,
+                        sections = sections,
+                        outStream = out,
+                    )
+                }
+            } catch (t: Throwable) {
+                outFile.delete()
+                throw t
+            }
             outFile.name
         }
     }
@@ -386,7 +402,7 @@ object PdfExporter {
             .trim('_')
             .take(40)
             .ifBlank { "LPMS_Studio" }
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         return "${safe}_${stamp}.pdf"
     }
 }

@@ -64,7 +64,7 @@ interface DiaryDao {
     @Query("SELECT rowIndex FROM hearings WHERE date = :date ORDER BY rowIndex ASC")
     suspend fun getOccupiedRowIndices(date: String): List<Int>
 
-    @Query("SELECT * FROM hearings WHERE date = :date AND rowIndex = :rowIndex LIMIT 1")
+    @Query("SELECT * FROM hearings WHERE date = :date AND rowIndex = :rowIndex ORDER BY id ASC LIMIT 1")
     suspend fun getHearingAtSlot(date: String, rowIndex: Int): HearingEntity?
 
     @Query(
@@ -83,10 +83,14 @@ interface DiaryDao {
     @Query("SELECT * FROM hearings WHERE id = :hearingId LIMIT 1")
     suspend fun getHearingById(hearingId: Long): HearingEntity?
 
-    @Query("SELECT * FROM hearings WHERE carriedFromHearingId = :sourceHearingId LIMIT 1")
+    @Query("SELECT * FROM hearings WHERE carriedFromHearingId = :sourceHearingId ORDER BY id ASC LIMIT 1")
     suspend fun getCarriedHearingFrom(sourceHearingId: Long): HearingEntity?
 
-    @Query("SELECT * FROM hearings WHERE caseId = :caseId AND date = :date LIMIT 1")
+    @Query(
+        "SELECT * FROM hearings WHERE caseId = :caseId AND date = :date " +
+            "ORDER BY CASE WHEN LOWER(TRIM(purpose)) = 'filed' THEN 1 " +
+            "WHEN LOWER(TRIM(purpose)) = 'disposed' THEN 2 ELSE 0 END ASC, id ASC LIMIT 1"
+    )
     suspend fun getHearingForCaseOnDate(caseId: Long, date: String): HearingEntity?
 
     @Query("UPDATE hearings SET date = :newDate, rowIndex = :newRowIndex WHERE id = :hearingId")

@@ -146,7 +146,7 @@ fun DocumentsTab(
 
     var showAddSheet by remember { mutableStateOf(false) }
     var showScanScreen by remember { mutableStateOf(false) }
-    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    var pendingCameraPath by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var pendingImageImport by remember { mutableStateOf<PendingImageImport?>(null) }
 
     var viewerDocument by remember { mutableStateOf<CaseDocument?>(null) }
@@ -164,8 +164,8 @@ fun DocumentsTab(
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture(),
     ) { success ->
-        val file = pendingCameraFile
-        pendingCameraFile = null
+        val file = pendingCameraPath?.let(::File)
+        pendingCameraPath = null
         if (success && file != null && file.exists() && file.length() > 0L) {
             pendingImageImport = PendingImageImport.CameraPhoto(file)
         } else {
@@ -174,9 +174,17 @@ fun DocumentsTab(
     }
 
     fun launchCameraCapture() {
-        val (file, uri) = DocumentFileStore.createTempCameraPhotoUri(context)
-        pendingCameraFile = file
-        takePictureLauncher.launch(uri)
+        var createdFile: File? = null
+        runCatching {
+            val (file, uri) = DocumentFileStore.createTempCameraPhotoUri(context)
+            createdFile = file
+            pendingCameraPath = file.absolutePath
+            takePictureLauncher.launch(uri)
+        }.onFailure {
+            createdFile?.delete()
+            pendingCameraPath = null
+            onShowMessage("Camera is unavailable on this device.")
+        }
     }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(

@@ -415,19 +415,18 @@ class LpmsRepository(
                 var filedHearing = diaryDao.getFilingHearingForCase(id)
                 if (filedHearing == null) {
                     val slot = findNextFreeRowIndex(effectiveFilingDate)
-                    val insertedId = diaryDao.insertHearing(
-                        HearingEntity(
-                            caseId = id,
-                            date = effectiveFilingDate,
-                            rowIndex = slot,
-                            previousDate = null,
-                            purpose = HearingStage.FILED,
-                            proceedings = "",
-                            nextDate = null,
-                            carriedFromHearingId = null,
-                        )
+                    val newFiled = HearingEntity(
+                        caseId = id,
+                        date = effectiveFilingDate,
+                        rowIndex = slot,
+                        previousDate = null,
+                        purpose = HearingStage.FILED,
+                        proceedings = "",
+                        nextDate = null,
+                        carriedFromHearingId = null,
                     )
-                    filedHearing = diaryDao.getHearingById(insertedId)!!
+                    val insertedId = diaryDao.insertHearing(newFiled)
+                    filedHearing = diaryDao.getHearingById(insertedId) ?: newFiled.copy(id = insertedId)
                 } else if (filedHearing.date != effectiveFilingDate) {
                     val targetSlot = findNextFreeRowIndex(effectiveFilingDate)
                     diaryDao.moveHearingToDate(filedHearing.id, effectiveFilingDate, targetSlot)

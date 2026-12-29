@@ -34,7 +34,9 @@ class ClientViewModel(
             clients.filter { item ->
                 item.client.name.lowercase().contains(trimmed) ||
                     item.client.phone.lowercase().contains(trimmed) ||
+                    item.client.fullPhone.lowercase().contains(trimmed) ||
                     item.client.alternatePhone.lowercase().contains(trimmed) ||
+                    item.client.fullAlternatePhone.lowercase().contains(trimmed) ||
                     item.client.email.lowercase().contains(trimmed)
             }
         }

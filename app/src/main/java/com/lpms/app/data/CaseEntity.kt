@@ -92,8 +92,9 @@ data class CaseEntity(
 internal fun splitPartiesText(parties: String): Pair<String, String> {
     val trimmed = parties.trim()
     if (trimmed.isEmpty()) return "" to ""
-    val regex = Regex("\\s+(?:vs\\.?|v\\.?|v/s)\\s+", RegexOption.IGNORE_CASE)
-    val match = regex.find(trimmed)
+    val primaryRegex = Regex("\\s+(?:vs\\.?|v/s|versus)\\s+", RegexOption.IGNORE_CASE)
+    val fallbackRegex = Regex("\\s+v\\.?\\s+", RegexOption.IGNORE_CASE)
+    val match = primaryRegex.find(trimmed) ?: fallbackRegex.find(trimmed)
     return if (match != null) {
         val left = trimmed.substring(0, match.range.first).trim()
         val right = trimmed.substring(match.range.last + 1).trim()

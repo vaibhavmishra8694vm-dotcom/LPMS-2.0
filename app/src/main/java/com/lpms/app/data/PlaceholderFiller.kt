@@ -34,13 +34,11 @@ object PlaceholderFiller {
             "{{place}}" to resolvedPlace,
         )
 
-        var output = templateText
-        for ((token, value) in replacements) {
-            if (value.isNotBlank()) {
-                output = output.replace(token, value)
-            }
+        return PLACEHOLDER_REGEX.replace(templateText) { match ->
+            val key = "{{${match.value.removeSurrounding("{{", "}}").trim().lowercase()}}}"
+            val value = replacements[key]
+            if (!value.isNullOrBlank()) value else match.value
         }
-        return output
     }
 
     fun findPlaceholders(text: String): List<IntRange> {

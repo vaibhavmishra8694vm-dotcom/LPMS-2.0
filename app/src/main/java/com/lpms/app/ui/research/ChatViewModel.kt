@@ -302,9 +302,10 @@ class ChatViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } finally {
-                loadingNotebooks.update { it - notebookId }
-                if (activeJobs[notebookId]?.isActive != true) {
+                val thisJob = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
+                if (activeJobs[notebookId] === thisJob) {
                     activeJobs.remove(notebookId)
+                    loadingNotebooks.update { it - notebookId }
                 }
             }
         }

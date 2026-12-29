@@ -57,12 +57,19 @@ object DraftPdfExporter {
         val dir = File(context.cacheDir, "shared_pdfs").apply { mkdirs() }
         val fileName = buildSafeFileName(draft.title)
         val outFile = File(dir, fileName)
-        writeDraftPdf(
-            draft = draft,
-            profile = profile,
-            useLetterhead = useLetterhead,
-            outStream = FileOutputStream(outFile),
-        )
+        try {
+            FileOutputStream(outFile).use { out ->
+                writeDraftPdf(
+                    draft = draft,
+                    profile = profile,
+                    useLetterhead = useLetterhead,
+                    outStream = out,
+                )
+            }
+        } catch (t: Throwable) {
+            outFile.delete()
+            throw t
+        }
         outFile
     }
 
@@ -78,7 +85,9 @@ object DraftPdfExporter {
             putExtra(Intent.EXTRA_SUBJECT, title.ifBlank { pdfFile.nameWithoutExtension })
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, "Share Draft PDF"))
+        runCatching {
+            context.startActivity(Intent.createChooser(intent, "Share Draft PDF"))
+        }
     }
 
     fun shareText(context: Context, draft: Draft) {
@@ -96,7 +105,9 @@ object DraftPdfExporter {
             putExtra(Intent.EXTRA_SUBJECT, draft.title.ifBlank { "Draft" })
             putExtra(Intent.EXTRA_TEXT, shareBody)
         }
-        context.startActivity(Intent.createChooser(intent, "Share Draft"))
+        runCatching {
+            context.startActivity(Intent.createChooser(intent, "Share Draft"))
+        }
     }
 
     suspend fun savePdfToDownloads(
@@ -140,12 +151,19 @@ object DraftPdfExporter {
                 ?: File(context.cacheDir, "shared_pdfs").apply { mkdirs() }
             if (!targetDir.exists()) targetDir.mkdirs()
             val outFile = File(targetDir, fileName)
-            writeDraftPdf(
-                draft = draft,
-                profile = profile,
-                useLetterhead = useLetterhead,
-                outStream = FileOutputStream(outFile),
-            )
+            try {
+                FileOutputStream(outFile).use { out ->
+                    writeDraftPdf(
+                        draft = draft,
+                        profile = profile,
+                        useLetterhead = useLetterhead,
+                        outStream = out,
+                    )
+                }
+            } catch (t: Throwable) {
+                outFile.delete()
+                throw t
+            }
             outFile.name
         }
     }
@@ -379,7 +397,7 @@ object DraftPdfExporter {
             .trim('_')
             .take(40)
             .ifBlank { "Draft" }
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         return "${safe}_${stamp}.pdf"
     }
 }

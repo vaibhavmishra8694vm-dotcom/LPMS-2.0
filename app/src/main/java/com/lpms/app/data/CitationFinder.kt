@@ -47,14 +47,17 @@ object CitationFinder {
             append("\\b(?:19|20)\\d{2}\\s+(?:Cr\\.?\\s*L\\.?\\s*J\\.?|Cri\\.?\\s*L\\.?\\s*J\\.?|SCR|SCC|SCALE|DLT|MLJ|BLJR|MhLJ|KLT|ALD|ALT|GLR|BomCR|RCR(?:\\s*\\((?:Civil|Criminal|Crl\\.?)\\))?|JT|STPL|AllMR|MPHT|MPLJ|ILR)\\s+\\d+\\b")
             append("|")
             append("\\b(?:19|20)\\d{2}\\s*\\(\\d+\\)\\s*[A-Z][A-Za-z.]{1,10}\\s+\\d+\\b")
+            append("|")
+            append("\\b(?:19|20)\\d{2}\\s+INSC\\s+\\d+\\b")
             append(")")
         },
     )
 
-    // 2. Case titles: "X vs. Y", "X v. Y", "X बनाम Y"
+    // 2. Case titles: "X vs. Y", "X v. Y", "X v/s Y", "X बनाम Y"
     //    Bounded to single line/clause, validated strictly in Kotlin for 1..6 words, <= 60 chars per side.
     private val CASE_NAME_REGEX = Regex(
-        "([^\\n;:,()\\[\\]{}]{2,65}?)\\s+(vs\\.?|v\\.|बनाम)\\s+([^\\n;:,()\\[\\]{}]{2,65})",
+        "([^\\n;:,()\\[\\]{}]{2,65}?)\\s+(vs\\.?|v\\.|v/s|बनाम)\\s+([^\\n;:,()\\[\\]{}]{2,65})",
+        RegexOption.IGNORE_CASE,
     )
 
     private val NON_PARTY_WORDS = setOf(
@@ -241,19 +244,25 @@ object CitationFinder {
 
     private fun startsWithCapitalOrDevanagari(word: String): Boolean {
         val ch = word.firstOrNull() ?: return false
-        return ch in 'A'..'Z' || ch in '\u0900'..'\u097F'
+        return ch in 'A'..'Z' || ch in '\u0904'..'\u0939' || ch in '\u0958'..'\u0961'
     }
 
     private fun isPlainSentenceStopWord(word: String): Boolean {
         val clean = word.trimEnd('.')
-        val lower = clean.lowercase()
+        val lower = clean.lowercase(java.util.Locale.ROOT)
         if (lower in CONNECTOR_WORDS) return false
         return !startsWithCapitalOrDevanagari(clean) && !clean.all { it.isDigit() }
     }
 
     private fun isLegalNameAbbreviation(word: String): Boolean {
-        val lower = word.lowercase()
-        return lower in setOf("ltd.", "pvt.", "ors.", "anr.", "co.", "corp.", "inc.", "govt.", "m/s.", "dr.", "smt.", "shri.") ||
-            (word.length <= 4 && word.count { it == '.' } >= 1 && word.first() in 'A'..'Z')
+        val lower = word.lowercase(java.util.Locale.ROOT)
+        val known = setOf(
+            "ltd.", "pvt.", "ors.", "anr.", "co.", "corp.", "inc.", "govt.",
+            "m/s.", "dr.", "smt.", "shri.", "mr.", "mrs.", "ms.", "hon.",
+        )
+        if (lower in known) return true
+        // Single-letter initial (e.g. "A.") or dotted acronym (e.g. "U.P.", "M.P.")
+        if (word.length == 2 && word[0] in 'A'..'Z' && word[1] == '.') return true
+        return word.count { it == '.' } >= 2 && word.first() in 'A'..'Z'
     }
 }

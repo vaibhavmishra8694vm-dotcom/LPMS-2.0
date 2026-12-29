@@ -63,25 +63,43 @@ fun NoteEditor(
     val coroutineScope = rememberCoroutineScope()
     val tealColors = AppTheme.moduleColors.caseFiles
 
-    var noteId by remember(initialNote?.id) { mutableLongStateOf(initialNote?.id ?: 0L) }
-    var text by remember(initialNote?.id) { mutableStateOf(initialNote?.text.orEmpty()) }
-    var pinned by remember(initialNote?.id) { mutableStateOf(initialNote?.pinned ?: false) }
+    val saveMutex = remember { kotlinx.coroutines.sync.Mutex() }
+    var noteId by androidx.compose.runtime.saveable.rememberSaveable(initialNote?.id) {
+        mutableLongStateOf(initialNote?.id ?: 0L)
+    }
+    var text by androidx.compose.runtime.saveable.rememberSaveable(initialNote?.id) {
+        mutableStateOf(initialNote?.text.orEmpty())
+    }
+    var pinned by androidx.compose.runtime.saveable.rememberSaveable(initialNote?.id) {
+        mutableStateOf(initialNote?.pinned ?: false)
+    }
     var isSaving by remember { mutableStateOf(false) }
-    var lastSavedText by remember(initialNote?.id) { mutableStateOf(initialNote?.text.orEmpty()) }
-    var lastSavedPinned by remember(initialNote?.id) { mutableStateOf(initialNote?.pinned ?: false) }
+    var lastSavedText by androidx.compose.runtime.saveable.rememberSaveable(initialNote?.id) {
+        mutableStateOf(initialNote?.text.orEmpty())
+    }
+    var lastSavedPinned by androidx.compose.runtime.saveable.rememberSaveable(initialNote?.id) {
+        mutableStateOf(initialNote?.pinned ?: false)
+    }
 
     suspend fun flushSaveIfNeeded() {
-        val hasChange = text != lastSavedText || pinned != lastSavedPinned
-        if (!hasChange) return
-        if (noteId == 0L && text.isBlank()) return
-        isSaving = true
-        val savedId = onAutoSave(noteId, caseId, text, pinned)
-        if (savedId != 0L) {
-            noteId = savedId
+        saveMutex.lock()
+        try {
+            val snapshotText = text
+            val snapshotPinned = pinned
+            val hasChange = snapshotText != lastSavedText || snapshotPinned != lastSavedPinned
+            if (!hasChange) return
+            if (noteId == 0L && snapshotText.isBlank()) return
+            isSaving = true
+            val savedId = onAutoSave(noteId, caseId, snapshotText, snapshotPinned)
+            if (savedId != 0L) {
+                noteId = savedId
+            }
+            lastSavedText = snapshotText
+            lastSavedPinned = snapshotPinned
+            isSaving = text != lastSavedText || pinned != lastSavedPinned
+        } finally {
+            saveMutex.unlock()
         }
-        lastSavedText = text
-        lastSavedPinned = pinned
-        isSaving = false
     }
 
     LaunchedEffect(text, pinned) {
@@ -167,12 +185,14 @@ fun NoteEditor(
                                         type = "text/plain"
                                         putExtra(Intent.EXTRA_TEXT, text.trim())
                                     }
-                                    context.startActivity(
-                                        Intent.createChooser(
-                                            sendIntent,
-                                            context.getString(R.string.case_note_share_chooser_title),
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent.createChooser(
+                                                sendIntent,
+                                                context.getString(R.string.case_note_share_chooser_title),
+                                            )
                                         )
-                                    )
+                                    }
                                 },
                                 modifier = Modifier.minimumInteractiveComponentSize(),
                             ) {

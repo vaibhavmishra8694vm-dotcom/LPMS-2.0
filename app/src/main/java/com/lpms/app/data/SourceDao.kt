@@ -21,6 +21,9 @@ interface SourceDao {
     @Query("SELECT * FROM sources WHERE notebookId = :notebookId ORDER BY createdAt DESC, id DESC")
     suspend fun getByNotebookOnce(notebookId: Long): List<Source>
 
+    @Query("SELECT * FROM sources ORDER BY id ASC")
+    suspend fun getAllOnce(): List<Source>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(source: Source): Long
 

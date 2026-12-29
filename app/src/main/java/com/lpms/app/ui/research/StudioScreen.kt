@@ -666,7 +666,9 @@ fun StudioScreen(
                                 putExtra(Intent.EXTRA_SUBJECT, output.title)
                                 putExtra(Intent.EXTRA_TEXT, text)
                             }
-                            context.startActivity(Intent.createChooser(sendIntent, shareTitle))
+                            runCatching {
+                                context.startActivity(Intent.createChooser(sendIntent, shareTitle))
+                            }
                         },
                         onSaveToNote = {
                             studioViewModel.saveOutputToNote(output)

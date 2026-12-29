@@ -399,7 +399,8 @@ fun DraftEditorScreen(
                                 },
                                 onClick = {
                                     overflowMenuExpanded = false
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        ?: return@DropdownMenuItem
                                     clipboard.setPrimaryClip(ClipData.newPlainText("Draft", bodyValue.text))
                                     coroutineScope.launch { snackbarHostState.showSnackbar(copiedMsg) }
                                 },
@@ -444,8 +445,7 @@ fun DraftEditorScreen(
                 shadowElevation = 0.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .imePadding()
-                    .navigationBarsPadding(),
+                    .imePadding(),
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
@@ -513,9 +513,11 @@ fun DraftEditorScreen(
                                     onClick = {
                                         insertMenuExpanded = false
                                         val nextNum = computeNextParagraphNumber(bodyValue.text)
-                                        val prefix = if (bodyValue.text.isNotEmpty() && !bodyValue.text.endsWith("\n")) {
+                                        val cursorPos = bodyValue.selection.start.coerceIn(0, bodyValue.text.length)
+                                        val beforeCursor = bodyValue.text.substring(0, cursorPos)
+                                        val prefix = if (beforeCursor.isNotEmpty() && !beforeCursor.endsWith("\n")) {
                                             "\n\n"
-                                        } else if (bodyValue.text.isNotEmpty() && !bodyValue.text.endsWith("\n\n")) {
+                                        } else if (beforeCursor.isNotEmpty() && !beforeCursor.endsWith("\n\n")) {
                                             "\n"
                                         } else {
                                             ""

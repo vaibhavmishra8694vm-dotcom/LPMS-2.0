@@ -34,18 +34,27 @@ object DiaryDate {
     }
 
     fun parseParts(isoDate: String): Triple<Int, Int, Int> {
-        val parts = isoDate.split("-")
+        val cleaned = isoDate.trim()
+        val parts = cleaned.split("-")
+        val local = Calendar.getInstance()
         if (parts.size != 3) {
-            val local = Calendar.getInstance()
             return Triple(
                 local.get(Calendar.YEAR),
                 local.get(Calendar.MONTH),
                 local.get(Calendar.DAY_OF_MONTH),
             )
         }
-        val year = parts[0].toIntOrNull() ?: 2026
-        val monthZeroBased = ((parts[1].toIntOrNull() ?: 1) - 1).coerceIn(0, 11)
-        val day = (parts[2].toIntOrNull() ?: 1).coerceIn(1, 31)
+        val year = (parts[0].trim().toIntOrNull() ?: local.get(Calendar.YEAR)).coerceIn(1, 9999)
+        val monthZeroBased = ((parts[1].trim().toIntOrNull() ?: 1) - 1).coerceIn(0, 11)
+        val probe = Calendar.getInstance(utcTimeZone).apply {
+            clear()
+            isLenient = false
+            set(Calendar.YEAR, year)
+            set(Calendar.MONTH, monthZeroBased)
+            set(Calendar.DAY_OF_MONTH, 1)
+        }
+        val maxDay = probe.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val day = (parts[2].trim().toIntOrNull() ?: 1).coerceIn(1, maxDay)
         return Triple(year, monthZeroBased, day)
     }
 
@@ -53,6 +62,7 @@ object DiaryDate {
         val (year, month, day) = parseParts(isoDate)
         return Calendar.getInstance(utcTimeZone).apply {
             clear()
+            isLenient = false
             firstDayOfWeek = Calendar.MONDAY
             minimalDaysInFirstWeek = 4
             set(Calendar.YEAR, year)
@@ -63,6 +73,11 @@ object DiaryDate {
 
     fun headerInfo(isoDate: String): DiaryDateHeaderInfo {
         val cal = toUtcCalendar(isoDate)
+        val normalizedIso = formatIso(
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH),
+            cal.get(Calendar.DAY_OF_MONTH),
+        )
         val weekdayFormatter = SimpleDateFormat("EEEE", Locale.ENGLISH).apply {
             timeZone = utcTimeZone
         }
@@ -70,7 +85,7 @@ object DiaryDate {
             timeZone = utcTimeZone
         }
         return DiaryDateHeaderInfo(
-            isoDate = isoDate,
+            isoDate = normalizedIso,
             year = cal.get(Calendar.YEAR),
             monthZeroBased = cal.get(Calendar.MONTH),
             dayOfMonth = cal.get(Calendar.DAY_OF_MONTH),
@@ -82,6 +97,9 @@ object DiaryDate {
     }
 
     fun addDays(isoDate: String, deltaDays: Int): String {
+        val fallbackYear = Calendar.getInstance().get(Calendar.YEAR)
+        com.lpms.app.rust.LpmsRustCore.diaryAddDaysOrNull(isoDate, deltaDays.toLong(), fallbackYear)
+            ?.let { return it }
         val cal = toUtcCalendar(isoDate)
         cal.add(Calendar.DAY_OF_MONTH, deltaDays)
         return formatIso(

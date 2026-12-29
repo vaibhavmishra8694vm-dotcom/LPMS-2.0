@@ -119,7 +119,7 @@ object LocalSourceFileStorage {
         }
 
         val dir = getSourcesDir(context)
-        val safeExt = extension.trimStart('.').ifBlank { "bin" }
+        val safeExt = extension.trimStart('.').lowercase().replace(Regex("[^a-z0-9]"), "").take(8).ifBlank { "bin" }
         val destFile = File(dir, "src_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.$safeExt")
 
         val input = context.contentResolver.openInputStream(uri)
@@ -181,7 +181,7 @@ object LocalSourceFileStorage {
         }
 
         val dir = getSourcesDir(context)
-        val safeExt = extension.trimStart('.').ifBlank { "bin" }
+        val safeExt = extension.trimStart('.').lowercase().replace(Regex("[^a-z0-9]"), "").take(8).ifBlank { "bin" }
         val destFile = File(dir, "src_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.$safeExt")
 
         var totalBytes = 0L
@@ -221,7 +221,7 @@ object LocalSourceFileStorage {
     fun deleteFileIfManaged(context: Context, path: String?) {
         if (path.isNullOrBlank()) return
         val dir = getSourcesDir(context)
-        val dirCanonical = runCatching { dir.canonicalPath }.getOrNull() ?: return
+        val dirCanonical = runCatching { dir.canonicalPath + File.separator }.getOrNull() ?: return
         path.lineSequence()
             .map { it.trim() }
             .filter { it.isNotEmpty() }
@@ -249,11 +249,16 @@ object LocalSourceFileStorage {
  */
 object PdfTextExtractor {
 
-    private val initialized = AtomicBoolean(false)
+    @Volatile
+    private var initialized = false
 
     fun ensureInitialized(context: Context) {
-        if (initialized.compareAndSet(false, true)) {
-            PDFBoxResourceLoader.init(context.applicationContext)
+        if (initialized) return
+        synchronized(this) {
+            if (!initialized) {
+                PDFBoxResourceLoader.init(context.applicationContext)
+                initialized = true
+            }
         }
     }
 
@@ -431,12 +436,51 @@ object LinkTextExtractor {
         return raw
     }
 
+    private fun assertPublicUrl(urlString: String, requireHttps: Boolean = false) {
+        val uri = runCatching { URI(urlString) }.getOrNull()
+            ?: throw IOException("Invalid web address.")
+        val scheme = uri.scheme?.lowercase()
+        if (requireHttps && scheme != "https") {
+            throw IOException("Blocked insecure redirect to non-HTTPS URL.")
+        }
+        if (scheme != "http" && scheme != "https") {
+            throw IOException("Unsupported URL scheme.")
+        }
+        val host = uri.host?.trim().orEmpty()
+        if (host.isEmpty()) {
+            throw IOException("Invalid host in web address.")
+        }
+        if (host.equals("localhost", ignoreCase = true) ||
+            host.endsWith(".local", ignoreCase = true) ||
+            host.endsWith(".internal", ignoreCase = true)
+        ) {
+            throw IOException("Access to local or private addresses is not allowed.")
+        }
+        val addresses = runCatching { java.net.InetAddress.getAllByName(host) }.getOrNull()
+            ?: throw IOException("Could not resolve host.")
+        for (addr in addresses) {
+            if (addr.isLoopbackAddress ||
+                addr.isLinkLocalAddress ||
+                addr.isSiteLocalAddress ||
+                addr.isAnyLocalAddress ||
+                addr.isMulticastAddress
+            ) {
+                throw IOException("Access to private or local network addresses is not allowed.")
+            }
+        }
+    }
+
     private suspend fun downloadHtml(startUrl: String): Pair<String, String> {
         var currentUrl = startUrl
+        var wasHttps = currentUrl.startsWith("https://", ignoreCase = true)
         var redirects = 0
 
         while (redirects <= MAX_REDIRECTS) {
             currentCoroutineContext().ensureActive()
+            assertPublicUrl(currentUrl, requireHttps = wasHttps)
+            if (currentUrl.startsWith("https://", ignoreCase = true)) {
+                wasHttps = true
+            }
             val connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 requestMethod = "GET"
@@ -454,7 +498,9 @@ object LinkTextExtractor {
                     if (location.isNullOrBlank()) {
                         throw IOException("Redirect location missing (HTTP $code).")
                     }
-                    currentUrl = URL(URL(currentUrl), location).toString()
+                    val resolved = URL(URL(currentUrl), location).toString()
+                    assertPublicUrl(resolved, requireHttps = wasHttps)
+                    currentUrl = resolved
                     redirects++
                     continue
                 }
@@ -483,7 +529,7 @@ object LinkTextExtractor {
                         if (read < 0) break
                         total += read
                         if (total > TextExtractionLimits.MAX_LINK_RESPONSE_BYTES) {
-                            break
+                            throw IOException("This web page is too large to import safely.")
                         }
                         out.write(buf, 0, read)
                     }

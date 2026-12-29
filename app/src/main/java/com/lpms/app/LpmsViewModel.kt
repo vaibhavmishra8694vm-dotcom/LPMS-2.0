@@ -27,7 +27,10 @@ class LpmsViewModel : ViewModel() {
 
     fun navigateTo(screen: Screen) {
         _backStack.update { stack ->
-            if (stack.lastOrNull() == screen) {
+            val top = stack.lastOrNull()
+            val isSameScreen = top == screen ||
+                (top is Screen.CaseDiary && screen is Screen.CaseDiary && top.initialDate == screen.initialDate)
+            if (isSameScreen) {
                 stack
             } else {
                 stack + screen

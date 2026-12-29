@@ -1,6 +1,7 @@
 package com.lpms.app.ui.drafts
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -184,8 +185,10 @@ fun DraftsScreen(
                             {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.diary_clear_date),
-                                    modifier = Modifier.size(15.dp),
+                                    contentDescription = stringResource(R.string.cd_clear_search),
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clickable { draftViewModel.setLinkedCaseFilter(null) },
                                 )
                             }
                         } else {

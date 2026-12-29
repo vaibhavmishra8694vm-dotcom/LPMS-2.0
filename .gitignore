@@ -16,3 +16,7 @@
 local.properties
 .env
 debug.keystore
+
+# Rust build artifacts
+rust/lpms-core/target/
+app/src/main/jniLibs/

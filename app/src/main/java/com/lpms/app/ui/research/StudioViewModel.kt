@@ -509,7 +509,11 @@ class StudioViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } finally {
-                runningToolByNotebook.update { it - pending.notebookId }
+                val thisJob = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
+                if (activeJob === thisJob) {
+                    activeJob = null
+                    runningToolByNotebook.update { it - pending.notebookId }
+                }
             }
         }
     }

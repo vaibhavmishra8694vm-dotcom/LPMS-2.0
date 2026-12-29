@@ -49,9 +49,9 @@ object TextQualityChecker {
                         val prev = if (i > 0) pageText[i - 1] else ' '
                         val nextIsValidJoin = isDevanagariConsonant(next) ||
                             next == '\u200C' || next == '\u200D'
-                        val isExplicitBroken = next == '_' || next == '-' || next == REPLACEMENT_CHAR
+                        val isExplicitBroken = next == '_' || next == REPLACEMENT_CHAR
                         val prevIsInvalid = !isDevanagariConsonant(prev) && prev != '\u093C'
-                        if (isExplicitBroken || prevIsInvalid || (!nextIsValidJoin && !next.isWhitespace() && !isPunctuation(next))) {
+                        if (isExplicitBroken || prevIsInvalid || (!nextIsValidJoin && !next.isWhitespace() && next != '\u00A0' && !isPunctuation(next))) {
                             brokenConjuncts++
                         }
                     } else if (isDevanagariDependentMark(ch)) {
@@ -74,7 +74,6 @@ object TextQualityChecker {
             if (puaRatio > REPLACEMENT_RATIO_THRESHOLD) return true
 
             val brokenTotal = brokenConjuncts + orphanMatras
-            if (brokenTotal >= 12) return true
             if (devanagariChars >= 20 && brokenTotal >= 4) {
                 val brokenRatio = brokenTotal.toFloat() / devanagariChars.toFloat()
                 if (brokenRatio > BROKEN_DEVANAGARI_RATIO_THRESHOLD) return true
@@ -85,6 +84,7 @@ object TextQualityChecker {
     }
 
     fun isTextGarbled(text: String): Boolean {
+        com.lpms.app.rust.LpmsRustCore.isTextGarbledOrNull(text)?.let { return it }
         val acc = QualityAccumulator()
         acc.addPage(text)
         return acc.isGarbled()
@@ -112,6 +112,8 @@ object TextQualityChecker {
     private fun isPunctuation(ch: Char): Boolean {
         return ch == '.' || ch == ',' || ch == ';' || ch == ':' ||
             ch == '!' || ch == '?' || ch == '\u0964' || ch == '\u0965' ||
-            ch == ')' || ch == ']' || ch == '"' || ch == '\''
+            ch == ')' || ch == ']' || ch == '"' || ch == '\'' ||
+            ch == '’' || ch == '‘' || ch == '”' || ch == '“' ||
+            ch == '-' || ch == '–' || ch == '—' || ch == '/'
     }
 }

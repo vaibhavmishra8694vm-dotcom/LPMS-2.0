@@ -16,11 +16,36 @@ data class BackupSummary(
     val casesCount: Int,
     val hearingsCount: Int,
     val notebooksCount: Int,
+    val sourcesCount: Int = 0,
+    val chunksCount: Int = 0,
+    val caseDocumentsCount: Int = 0,
+    val caseNotesCount: Int = 0,
+    val draftsCount: Int = 0,
 )
 
 object BackupManager {
 
-    private const val BACKUP_FORMAT_VERSION = 1
+    private const val BACKUP_FORMAT_VERSION = 2
+
+    private fun optNonNullString(obj: JSONObject, key: String, default: String = ""): String {
+        if (!obj.has(key) || obj.isNull(key)) return default
+        return obj.optString(key, default)
+    }
+
+    private fun optNullableString(obj: JSONObject, key: String): String? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        return obj.optString(key).takeIf { it != "null" }
+    }
+
+    private fun optNullableLong(obj: JSONObject, key: String): Long? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        return obj.optLong(key)
+    }
+
+    private fun optNullableInt(obj: JSONObject, key: String): Int? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        return obj.optInt(key)
+    }
 
     suspend fun exportBackupToShareableFile(context: Context): File = withContext(Dispatchers.IO) {
         val db = LpmsDatabase.getInstance(context)
@@ -29,6 +54,8 @@ object BackupManager {
         val hearings = db.diaryDao().getAllHearingsOnce()
         val profile = db.profileDao().getProfile()
         val notebooks = db.notebookDao().getAllOnce()
+        val sources = db.sourceDao().getAllOnce()
+        val chunks = db.chunkDao().getAllOnce()
         val caseDocuments = db.caseDocumentDao().getAllOnce()
         val caseNotes = db.caseNoteDao().getAllOnce()
         val drafts = db.draftDao().getAllOnce()
@@ -134,6 +161,41 @@ object BackupManager {
                 }
             })
 
+            put("sources", JSONArray().apply {
+                sources.forEach { s ->
+                    put(
+                        JSONObject().apply {
+                            put("id", s.id)
+                            put("notebookId", s.notebookId)
+                            put("type", s.type)
+                            put("title", s.title)
+                            put("originalUri", s.originalUri ?: JSONObject.NULL)
+                            put("status", s.status)
+                            put("errorMessage", s.errorMessage ?: JSONObject.NULL)
+                            put("enabled", s.enabled)
+                            put("pageCount", s.pageCount)
+                            put("charCount", s.charCount)
+                            put("createdAt", s.createdAt)
+                        }
+                    )
+                }
+            })
+
+            put("chunks", JSONArray().apply {
+                chunks.forEach { ch ->
+                    put(
+                        JSONObject().apply {
+                            put("id", ch.id)
+                            put("sourceId", ch.sourceId)
+                            put("notebookId", ch.notebookId)
+                            put("chunkIndex", ch.chunkIndex)
+                            put("pageNumber", ch.pageNumber ?: JSONObject.NULL)
+                            put("text", ch.text)
+                        }
+                    )
+                }
+            })
+
             put("caseDocuments", JSONArray().apply {
                 caseDocuments.forEach { d ->
                     put(
@@ -189,7 +251,15 @@ object BackupManager {
         val backupDir = File(context.cacheDir, "backups").apply { mkdirs() }
         val fileName = "LPMS_Backup_${DiaryDate.today()}.json"
         val outFile = File(backupDir, fileName)
-        outFile.writeText(root.toString(2), Charsets.UTF_8)
+        val tmpFile = File(backupDir, "$fileName.tmp")
+        try {
+            tmpFile.writeText(root.toString(), Charsets.UTF_8)
+            if (!tmpFile.renameTo(outFile)) {
+                tmpFile.copyTo(outFile, overwrite = true)
+            }
+        } finally {
+            if (tmpFile.exists()) tmpFile.delete()
+        }
         outFile
     }
 
@@ -205,15 +275,21 @@ object BackupManager {
             putExtra(Intent.EXTRA_SUBJECT, "LPMS Backup")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, "Export LPMS Backup"))
+        runCatching {
+            context.startActivity(Intent.createChooser(intent, "Export LPMS Backup"))
+        }
     }
 
     suspend fun importBackupFromUri(context: Context, uri: Uri): BackupSummary = withContext(Dispatchers.IO) {
-        val jsonText = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+        val jsonText = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
             ?: throw IllegalStateException("Could not read backup file")
         val root = JSONObject(jsonText)
-        if (root.optString("app") != "LPMS") {
+        if (optNonNullString(root, "app") != "LPMS") {
             throw IllegalArgumentException("This file is not a valid LPMS backup.")
+        }
+        val version = root.optInt("backupVersion", 1)
+        if (version < 1 || version > BACKUP_FORMAT_VERSION) {
+            throw IllegalArgumentException("Unsupported backup version ($version). Please update LPMS.")
         }
 
         val db = LpmsDatabase.getInstance(context)
@@ -221,12 +297,37 @@ object BackupManager {
         val casesArr = root.optJSONArray("cases") ?: JSONArray()
         val hearingsArr = root.optJSONArray("hearings") ?: JSONArray()
         val notebooksArr = root.optJSONArray("notebooks") ?: JSONArray()
+        val hasSources = root.has("sources") && root.optJSONArray("sources") != null
+        val sourcesArr = root.optJSONArray("sources") ?: JSONArray()
+        val hasChunks = root.has("chunks") && root.optJSONArray("chunks") != null
+        val chunksArr = root.optJSONArray("chunks") ?: JSONArray()
         val caseDocumentsArr = root.optJSONArray("caseDocuments") ?: JSONArray()
         val caseNotesArr = root.optJSONArray("caseNotes") ?: JSONArray()
         val draftsArr = root.optJSONArray("drafts") ?: JSONArray()
         val profileObj = root.optJSONObject("profile")
 
+        // Cancel in-flight background work so it cannot race with restore
+        SourceRepository.getInstance(context).cancelAllJobs()
+        OcrJobManager.cancelAll()
+
+        var restoredClients = 0
+        var restoredCases = 0
+        var restoredHearings = 0
+        var restoredNotebooks = 0
+        var restoredSources = 0
+        var restoredChunks = 0
+        var restoredDocs = 0
+        var restoredNotes = 0
+        var restoredDrafts = 0
+
         db.withTransaction {
+            // Preserve existing research sources/chunks when importing a legacy v1 backup that omitted them
+            val preservedSources = if (!hasSources) db.sourceDao().getAllOnce() else emptyList()
+            val preservedChunks = if (!hasChunks) db.chunkDao().getAllOnce() else emptyList()
+            val existingPhoto = db.profileDao().getProfile()?.photoPath
+
+            db.chunkDao().deleteAll()
+            db.sourceDao().deleteAll()
             db.draftDao().deleteAll()
             db.caseDocumentDao().deleteAll()
             db.caseNoteDao().deleteAll()
@@ -235,165 +336,288 @@ object BackupManager {
             db.clientDao().deleteAllClients()
             db.notebookDao().deleteAll()
 
+            val insertedClientIds = HashSet<Long>()
             for (i in 0 until clientsArr.length()) {
-                val obj = clientsArr.getJSONObject(i)
-                db.clientDao().insertClient(
+                val obj = clientsArr.optJSONObject(i) ?: continue
+                val id = obj.optLong("id", 0L)
+                if (id > 0L && !insertedClientIds.add(id)) continue
+                val actualId = db.clientDao().insertClient(
                     ClientEntity(
-                        id = obj.optLong("id", 0L),
-                        name = obj.optString("name"),
-                        phone = obj.optString("phone"),
-                        phoneCountryCode = obj.optString("phoneCountryCode", "+91"),
-                        alternatePhone = obj.optString("alternatePhone"),
-                        alternatePhoneCountryCode = obj.optString("alternatePhoneCountryCode", "+91"),
-                        email = obj.optString("email"),
-                        address = obj.optString("address"),
-                        notes = obj.optString("notes"),
-                        createdDate = obj.optString("createdDate", DiaryDate.today()),
+                        id = id,
+                        name = optNonNullString(obj, "name"),
+                        phone = optNonNullString(obj, "phone"),
+                        phoneCountryCode = optNonNullString(obj, "phoneCountryCode", "+91"),
+                        alternatePhone = optNonNullString(obj, "alternatePhone"),
+                        alternatePhoneCountryCode = optNonNullString(obj, "alternatePhoneCountryCode", "+91"),
+                        email = optNonNullString(obj, "email"),
+                        address = optNonNullString(obj, "address"),
+                        notes = optNonNullString(obj, "notes"),
+                        createdDate = optNonNullString(obj, "createdDate", DiaryDate.today()),
                     )
                 )
+                insertedClientIds.add(actualId)
+                restoredClients++
             }
 
+            val insertedCaseIds = HashSet<Long>()
             for (i in 0 until casesArr.length()) {
-                val obj = casesArr.getJSONObject(i)
-                db.caseDao().insertCase(
+                val obj = casesArr.optJSONObject(i) ?: continue
+                val id = obj.optLong("id", 0L)
+                if (id > 0L && !insertedCaseIds.add(id)) continue
+                val rawClientId = optNullableLong(obj, "clientId")
+                val safeClientId = rawClientId?.takeIf { it in insertedClientIds }
+                val actualId = db.caseDao().insertCase(
                     CaseEntity(
-                        id = obj.optLong("id", 0L),
-                        clientId = if (obj.isNull("clientId")) null else obj.optLong("clientId"),
-                        caseNumber = obj.optString("caseNumber"),
-                        court = obj.optString("court"),
-                        caseType = obj.optString("caseType", CaseType.CIVIL),
-                        petitioner = obj.optString("petitioner"),
-                        respondent = obj.optString("respondent"),
-                        parties = obj.optString("parties"),
-                        ourSide = obj.optString("ourSide", OurSide.PETITIONER),
-                        filingDate = if (obj.isNull("filingDate")) null else obj.optString("filingDate"),
-                        currentStage = obj.optString("currentStage"),
-                        status = obj.optString("status", CaseStatus.ACTIVE),
-                        disposalDate = if (obj.isNull("disposalDate")) null else obj.optString("disposalDate"),
-                        notes = obj.optString("notes"),
+                        id = id,
+                        clientId = safeClientId,
+                        caseNumber = optNonNullString(obj, "caseNumber"),
+                        court = optNonNullString(obj, "court"),
+                        caseType = optNonNullString(obj, "caseType", CaseType.CIVIL),
+                        petitioner = optNonNullString(obj, "petitioner"),
+                        respondent = optNonNullString(obj, "respondent"),
+                        parties = optNonNullString(obj, "parties"),
+                        ourSide = optNonNullString(obj, "ourSide", OurSide.PETITIONER),
+                        filingDate = optNullableString(obj, "filingDate"),
+                        currentStage = optNonNullString(obj, "currentStage"),
+                        status = optNonNullString(obj, "status", CaseStatus.ACTIVE),
+                        disposalDate = optNullableString(obj, "disposalDate"),
+                        notes = optNonNullString(obj, "notes"),
                         createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
                         updatedAt = obj.optLong("updatedAt", System.currentTimeMillis()),
                     )
                 )
+                insertedCaseIds.add(actualId)
+                restoredCases++
             }
 
+            val insertedHearingIds = HashSet<Long>()
             for (i in 0 until hearingsArr.length()) {
-                val obj = hearingsArr.getJSONObject(i)
-                db.diaryDao().insertHearing(
+                val obj = hearingsArr.optJSONObject(i) ?: continue
+                val caseId = obj.optLong("caseId", 0L)
+                if (caseId !in insertedCaseIds) continue
+                val id = obj.optLong("id", 0L)
+                if (id > 0L && !insertedHearingIds.add(id)) continue
+                val actualId = db.diaryDao().insertHearing(
                     HearingEntity(
-                        id = obj.optLong("id", 0L),
-                        caseId = obj.optLong("caseId"),
-                        date = obj.optString("date"),
+                        id = id,
+                        caseId = caseId,
+                        date = optNonNullString(obj, "date"),
                         rowIndex = obj.optInt("rowIndex", 0),
-                        previousDate = if (obj.isNull("previousDate")) null else obj.optString("previousDate"),
-                        purpose = obj.optString("purpose"),
-                        proceedings = obj.optString("proceedings"),
-                        nextDate = if (obj.isNull("nextDate")) null else obj.optString("nextDate"),
-                        carriedFromHearingId = if (obj.isNull("carriedFromHearingId")) {
-                            null
-                        } else {
-                            obj.optLong("carriedFromHearingId")
-                        },
+                        previousDate = optNullableString(obj, "previousDate"),
+                        purpose = optNonNullString(obj, "purpose"),
+                        proceedings = optNonNullString(obj, "proceedings"),
+                        nextDate = optNullableString(obj, "nextDate"),
+                        carriedFromHearingId = optNullableLong(obj, "carriedFromHearingId"),
                         createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
                     )
                 )
+                insertedHearingIds.add(actualId)
+                restoredHearings++
             }
 
             if (profileObj != null) {
-                val existingPhoto = db.profileDao().getProfile()?.photoPath
                 db.profileDao().upsertProfile(
                     AdvocateProfileEntity(
                         id = AdvocateProfileEntity.SINGLETON_ID,
-                        fullName = profileObj.optString("fullName"),
-                        designation = profileObj.optString("designation"),
-                        barCouncilNo = profileObj.optString("barCouncilNo"),
-                        mobile = profileObj.optString("mobile"),
-                        mobileCountryCode = profileObj.optString("mobileCountryCode", "+91"),
-                        alternateMobile = profileObj.optString("alternateMobile"),
-                        alternateMobileCountryCode = profileObj.optString("alternateMobileCountryCode", "+91"),
-                        email = profileObj.optString("email"),
-                        website = profileObj.optString("website"),
-                        officeAddress = profileObj.optString("officeAddress"),
+                        fullName = optNonNullString(profileObj, "fullName"),
+                        designation = optNonNullString(profileObj, "designation"),
+                        barCouncilNo = optNonNullString(profileObj, "barCouncilNo"),
+                        mobile = optNonNullString(profileObj, "mobile"),
+                        mobileCountryCode = optNonNullString(profileObj, "mobileCountryCode", "+91"),
+                        alternateMobile = optNonNullString(profileObj, "alternateMobile"),
+                        alternateMobileCountryCode = optNonNullString(profileObj, "alternateMobileCountryCode", "+91"),
+                        email = optNonNullString(profileObj, "email"),
+                        website = optNonNullString(profileObj, "website"),
+                        officeAddress = optNonNullString(profileObj, "officeAddress"),
                         photoPath = existingPhoto,
-                        selectedTemplate = profileObj.optString(
+                        selectedTemplate = optNonNullString(
+                            profileObj,
                             "selectedTemplate",
                             BusinessCardTemplate.CLASSIC_NAVY.id,
                         ),
                     )
                 )
+            } else {
+                db.profileDao().deleteProfile()
             }
 
+            val insertedNotebookIds = HashSet<Long>()
             for (i in 0 until notebooksArr.length()) {
-                val obj = notebooksArr.getJSONObject(i)
-                db.notebookDao().insert(
+                val obj = notebooksArr.optJSONObject(i) ?: continue
+                val id = obj.optLong("id", 0L)
+                if (id > 0L && !insertedNotebookIds.add(id)) continue
+                val actualId = db.notebookDao().insert(
                     Notebook(
-                        id = obj.optLong("id", 0L),
-                        title = obj.optString("title", NotebookEmojiMatcher.DEFAULT_TITLE),
-                        emoji = obj.optString("emoji", NotebookEmojiMatcher.DEFAULT_EMOJI),
+                        id = id,
+                        title = optNonNullString(obj, "title", NotebookEmojiMatcher.DEFAULT_TITLE),
+                        emoji = optNonNullString(obj, "emoji", NotebookEmojiMatcher.DEFAULT_EMOJI),
                         createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
                         updatedAt = obj.optLong("updatedAt", System.currentTimeMillis()),
                     )
                 )
+                insertedNotebookIds.add(actualId)
+                restoredNotebooks++
             }
 
+            val insertedSourceIds = HashSet<Long>()
+            if (hasSources) {
+                for (i in 0 until sourcesArr.length()) {
+                    val obj = sourcesArr.optJSONObject(i) ?: continue
+                    val notebookId = obj.optLong("notebookId", 0L)
+                    if (notebookId !in insertedNotebookIds) continue
+                    val id = obj.optLong("id", 0L)
+                    if (id > 0L && !insertedSourceIds.add(id)) continue
+                    val actualId = db.sourceDao().insert(
+                        Source(
+                            id = id,
+                            notebookId = notebookId,
+                            type = optNonNullString(obj, "type", SourceType.NOTE),
+                            title = optNonNullString(obj, "title"),
+                            originalUri = optNullableString(obj, "originalUri"),
+                            status = optNonNullString(obj, "status", SourceStatus.READY),
+                            errorMessage = optNullableString(obj, "errorMessage"),
+                            enabled = obj.optBoolean("enabled", true),
+                            pageCount = obj.optInt("pageCount", 0),
+                            charCount = obj.optInt("charCount", 0),
+                            createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
+                        )
+                    )
+                    insertedSourceIds.add(actualId)
+                    restoredSources++
+                }
+            } else {
+                for (src in preservedSources) {
+                    if (src.notebookId !in insertedNotebookIds) continue
+                    val actualId = db.sourceDao().insert(src)
+                    insertedSourceIds.add(actualId)
+                    restoredSources++
+                }
+            }
+
+            if (hasChunks) {
+                val validChunks = mutableListOf<Chunk>()
+                val seenChunkIds = HashSet<Long>()
+                for (i in 0 until chunksArr.length()) {
+                    val obj = chunksArr.optJSONObject(i) ?: continue
+                    val sourceId = obj.optLong("sourceId", 0L)
+                    val notebookId = obj.optLong("notebookId", 0L)
+                    if (sourceId !in insertedSourceIds || notebookId !in insertedNotebookIds) continue
+                    val id = obj.optLong("id", 0L)
+                    if (id > 0L && !seenChunkIds.add(id)) continue
+                    validChunks.add(
+                        Chunk(
+                            id = id,
+                            sourceId = sourceId,
+                            notebookId = notebookId,
+                            chunkIndex = obj.optInt("chunkIndex", 0),
+                            pageNumber = optNullableInt(obj, "pageNumber"),
+                            text = optNonNullString(obj, "text"),
+                        )
+                    )
+                }
+                validChunks.chunked(200).forEach { batch -> db.chunkDao().insertAll(batch) }
+                restoredChunks = validChunks.size
+            } else if (preservedChunks.isNotEmpty()) {
+                val validChunks = preservedChunks.filter {
+                    it.sourceId in insertedSourceIds && it.notebookId in insertedNotebookIds
+                }
+                validChunks.chunked(200).forEach { batch -> db.chunkDao().insertAll(batch) }
+                restoredChunks = validChunks.size
+            }
+
+            val seenDocIds = HashSet<Long>()
             for (i in 0 until caseDocumentsArr.length()) {
-                val obj = caseDocumentsArr.getJSONObject(i)
+                val obj = caseDocumentsArr.optJSONObject(i) ?: continue
+                val caseId = obj.optLong("caseId", 0L)
+                if (caseId !in insertedCaseIds) continue
+                val id = obj.optLong("id", 0L)
+                if (id > 0L && !seenDocIds.add(id)) continue
+                val rawPath = optNonNullString(obj, "filePath")
+                val safePath = if (DocumentFileStore.isPathInsideCaseDocuments(context, rawPath)) {
+                    rawPath
+                } else {
+                    ""
+                }
                 db.caseDocumentDao().insert(
                     CaseDocument(
-                        id = obj.optLong("id", 0L),
-                        caseId = obj.optLong("caseId"),
-                        title = obj.optString("title"),
-                        docType = obj.optString("docType", CaseDocumentType.OTHER),
-                        filePath = obj.optString("filePath"),
-                        mimeType = obj.optString("mimeType", "application/octet-stream"),
+                        id = id,
+                        caseId = caseId,
+                        title = optNonNullString(obj, "title"),
+                        docType = optNonNullString(obj, "docType", CaseDocumentType.OTHER),
+                        filePath = safePath,
+                        mimeType = optNonNullString(obj, "mimeType", "application/octet-stream"),
                         sizeBytes = obj.optLong("sizeBytes", 0L),
-                        pageCount = if (obj.isNull("pageCount")) null else obj.optInt("pageCount"),
+                        pageCount = optNullableInt(obj, "pageCount"),
                         addedAt = obj.optLong("addedAt", System.currentTimeMillis()),
-                        note = if (obj.isNull("note")) null else obj.optString("note"),
+                        note = optNullableString(obj, "note"),
                     )
                 )
+                restoredDocs++
             }
 
+            val seenNoteIds = HashSet<Long>()
             for (i in 0 until caseNotesArr.length()) {
-                val obj = caseNotesArr.getJSONObject(i)
+                val obj = caseNotesArr.optJSONObject(i) ?: continue
+                val caseId = obj.optLong("caseId", 0L)
+                if (caseId !in insertedCaseIds) continue
+                val id = obj.optLong("id", 0L)
+                if (id > 0L && !seenNoteIds.add(id)) continue
                 db.caseNoteDao().insert(
                     CaseNote(
-                        id = obj.optLong("id", 0L),
-                        caseId = obj.optLong("caseId"),
-                        text = obj.optString("text"),
+                        id = id,
+                        caseId = caseId,
+                        text = optNonNullString(obj, "text"),
                         pinned = obj.optBoolean("pinned", false),
                         createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
                         updatedAt = obj.optLong("updatedAt", System.currentTimeMillis()),
                     )
                 )
+                restoredNotes++
             }
 
+            val seenDraftIds = HashSet<Long>()
             for (i in 0 until draftsArr.length()) {
-                val obj = draftsArr.getJSONObject(i)
+                val obj = draftsArr.optJSONObject(i) ?: continue
+                val id = obj.optLong("id", 0L)
+                if (id > 0L && !seenDraftIds.add(id)) continue
+                val rawCaseId = optNullableLong(obj, "caseId")
+                val safeCaseId = rawCaseId?.takeIf { it in insertedCaseIds }
                 db.draftDao().insert(
                     Draft(
-                        id = obj.optLong("id", 0L),
-                        title = obj.optString("title", "Untitled Draft"),
-                        body = obj.optString("body"),
-                        templateType = obj.optString("templateType", DraftTemplateType.BLANK),
-                        caseId = if (obj.isNull("caseId")) null else obj.optLong("caseId"),
+                        id = id,
+                        title = optNonNullString(obj, "title", "Untitled Draft"),
+                        body = optNonNullString(obj, "body"),
+                        templateType = optNonNullString(obj, "templateType", DraftTemplateType.BLANK),
+                        caseId = safeCaseId,
                         useLetterhead = obj.optBoolean("useLetterhead", false),
                         createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
                         updatedAt = obj.optLong("updatedAt", System.currentTimeMillis()),
                     )
                 )
+                restoredDrafts++
             }
         }
 
+        // Clear stale case-to-notebook link metadata after restore
+        CaseResearchLinker.getInstance(context).clearAll()
+
         BackupSummary(
-            clientsCount = clientsArr.length(),
-            casesCount = casesArr.length(),
-            hearingsCount = hearingsArr.length(),
-            notebooksCount = notebooksArr.length(),
+            clientsCount = restoredClients,
+            casesCount = restoredCases,
+            hearingsCount = restoredHearings,
+            notebooksCount = restoredNotebooks,
+            sourcesCount = restoredSources,
+            chunksCount = restoredChunks,
+            caseDocumentsCount = restoredDocs,
+            caseNotesCount = restoredNotes,
+            draftsCount = restoredDrafts,
         )
     }
 
     suspend fun clearAllAppData(context: Context) = withContext(Dispatchers.IO) {
+        SourceRepository.getInstance(context).cancelAllJobs()
+        OcrJobManager.cancelAll()
+
         val db = LpmsDatabase.getInstance(context)
         db.withTransaction {
             db.chunkDao().deleteAll()
@@ -407,10 +631,24 @@ object BackupManager {
             db.profileDao().deleteProfile()
             db.notebookDao().deleteAll()
         }
+
+        GeminiSettingsRepository.getInstance(context).clearAll()
+        UsageCounter.getInstance(context).reset()
+        PaymentQrRepository.getInstance(context).clearAll()
+        SettingsRepository.getInstance(context).clearAll()
+        CaseResearchLinker.getInstance(context).clearAll()
+
         context.filesDir.listFiles { file ->
-            file.name.startsWith("advocate_photo_")
+            file.name.startsWith("advocate_photo_") ||
+                file.name == "lpms_backup_v9.db" ||
+                file.name == "lpms_backup_v10.db"
         }?.forEach { it.delete() }
+
         DocumentFileStore.deleteAllCaseDirectories(context)
         LocalSourceFileStorage.deleteAllManagedFiles(context)
+
+        listOf("shared_pdfs", "shared_cards", "camera_photos", "backups").forEach { sub ->
+            runCatching { File(context.cacheDir, sub).deleteRecursively() }
+        }
     }
 }

@@ -48,7 +48,7 @@ object TimelineExtractor {
         "december" to 12, "dec" to 12,
         // Hindi Devanagari (standard + common spelling variants)
         "जनवरी" to 1,
-        "फरवरी" to 2,
+        "फरवरी" to 2, "फ़रवरी" to 2,
         "मार्च" to 3,
         "अप्रैल" to 4,
         "मई" to 5,

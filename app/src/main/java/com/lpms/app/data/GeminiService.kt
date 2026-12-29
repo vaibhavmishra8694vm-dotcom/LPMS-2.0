@@ -151,7 +151,7 @@ class GeminiService(
         return generate(
             systemInstruction = "Reply with only the single word OK.",
             userText = "Reply OK.",
-            maxOutputTokens = 16,
+            maxOutputTokens = 128,
             applyQuestionSanitizer = false,
             modelOverride = modelOverride,
         )

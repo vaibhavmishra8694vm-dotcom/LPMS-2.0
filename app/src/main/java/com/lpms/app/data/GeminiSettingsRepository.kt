@@ -119,6 +119,12 @@ class GeminiSettingsRepository(
         hasApiKeyState.value = false
     }
 
+    suspend fun clearAll() = withContext(Dispatchers.IO) {
+        secretStore.clearApiKey()
+        hasApiKeyState.value = false
+        dataStore.edit { it.clear() }
+    }
+
     suspend fun setModelName(model: String) {
         val cleaned = model.trim().ifBlank { DEFAULT_GEMINI_MODEL }
         dataStore.edit { it[Keys.MODEL_NAME] = cleaned }
@@ -200,20 +206,31 @@ private class KeystoreSecretStore(
         if (encoded.isBlank()) return ""
         return try {
             val payload = Base64.decode(encoded, Base64.NO_WRAP)
-            if (payload.size < 2) return ""
+            if (payload.size < 2) {
+                clearApiKey()
+                return ""
+            }
             val ivLength = payload[0].toInt() and 0xFF
-            if (ivLength <= 0 || payload.size <= 1 + ivLength) return ""
+            if (ivLength <= 0 || payload.size <= 1 + ivLength) {
+                clearApiKey()
+                return ""
+            }
 
             val iv = payload.copyOfRange(1, 1 + ivLength)
             val ciphertext = payload.copyOfRange(1 + ivLength, payload.size)
 
-            val secretKey = getExistingSecretKey() ?: return ""
+            val secretKey = getExistingSecretKey() ?: run {
+                clearApiKey()
+                return ""
+            }
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
             String(cipher.doFinal(ciphertext), Charsets.UTF_8)
         } catch (_: GeneralSecurityException) {
+            clearApiKey()
             ""
         } catch (_: IllegalArgumentException) {
+            clearApiKey()
             ""
         } catch (_: IllegalStateException) {
             ""
@@ -221,7 +238,7 @@ private class KeystoreSecretStore(
     }
 
     fun clearApiKey() {
-        prefs.edit().remove(PREF_ENCRYPTED_API_KEY).apply()
+        prefs.edit().remove(PREF_ENCRYPTED_API_KEY).commit()
     }
 
     private fun getExistingSecretKey(): SecretKey? {

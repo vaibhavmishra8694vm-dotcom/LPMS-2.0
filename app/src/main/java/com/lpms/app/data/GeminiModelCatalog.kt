@@ -233,16 +233,19 @@ object GeminiModelCatalog {
 
     fun formatTokenLimit(limit: Int?): String? {
         if (limit == null || limit <= 0) return null
+        com.lpms.app.rust.LpmsRustCore.formatTokenLimitOrNull(limit.toLong())
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { return it }
         return when {
             limit >= 1_000_000 -> {
-                val millions = limit / 1_000_000.0
-                if (millions % 1.0 < 0.05) {
-                    "${millions.toInt()}M input tokens"
+                val roundedTenths = kotlin.math.round(limit / 100_000.0).toLong()
+                if (roundedTenths % 10L == 0L) {
+                    "${roundedTenths / 10L}M input tokens"
                 } else {
-                    String.format(java.util.Locale.US, "%.1fM input tokens", millions)
+                    "${roundedTenths / 10L}.${roundedTenths % 10L}M input tokens"
                 }
             }
-            limit >= 1_000 -> "${limit / 1_000}K input tokens"
+            limit >= 1_000 -> "${(limit + 500) / 1_000}K input tokens"
             else -> "$limit input tokens"
         }
     }

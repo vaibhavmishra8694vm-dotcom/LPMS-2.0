@@ -6,6 +6,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -416,17 +418,14 @@ fun SettingsScreen(
                         title = stringResource(R.string.settings_section_notifications),
                     ) {
                         SettingsSwitchRow(
-                            icon = if (settings.hearingRemindersEnabled) {
-                                Icons.Rounded.NotificationsActive
-                            } else {
-                                Icons.Rounded.NotificationsNone
-                            },
+                            icon = Icons.Rounded.NotificationsNone,
                             iconTint = moduleColors.research.content,
                             iconBg = moduleColors.research.container,
                             title = stringResource(R.string.settings_hearing_reminders_label),
-                            subtitle = stringResource(R.string.settings_hearing_reminders_desc),
-                            checked = settings.hearingRemindersEnabled,
-                            onCheckedChange = settingsViewModel::setHearingRemindersEnabled,
+                            subtitle = "${stringResource(R.string.settings_hearing_reminders_desc)} (Coming soon — notifications not yet enabled)",
+                            checked = false,
+                            enabled = false,
+                            onCheckedChange = {},
                             testTag = "settings_reminders_master_switch",
                         )
                         SettingsGroupDivider()
@@ -436,9 +435,9 @@ fun SettingsScreen(
                             iconBg = moduleColors.research.container,
                             title = stringResource(R.string.settings_reminder_day_before_label),
                             subtitle = stringResource(R.string.settings_reminder_day_before_desc),
-                            checked = settings.reminderDayBefore,
-                            enabled = settings.hearingRemindersEnabled,
-                            onCheckedChange = settingsViewModel::setReminderDayBefore,
+                            checked = false,
+                            enabled = false,
+                            onCheckedChange = {},
                             testTag = "settings_reminder_evening_switch",
                         )
                         SettingsGroupDivider()
@@ -448,9 +447,9 @@ fun SettingsScreen(
                             iconBg = moduleColors.research.container,
                             title = stringResource(R.string.settings_reminder_morning_of_label),
                             subtitle = stringResource(R.string.settings_reminder_morning_of_desc),
-                            checked = settings.reminderMorningOf,
-                            enabled = settings.hearingRemindersEnabled,
-                            onCheckedChange = settingsViewModel::setReminderMorningOf,
+                            checked = false,
+                            enabled = false,
+                            onCheckedChange = {},
                             testTag = "settings_reminder_morning_switch",
                         )
                     }
@@ -1145,7 +1144,11 @@ private fun <T> SingleChoiceSettingsDialog(
             )
         },
         text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 options.forEach { (value, label) ->
                     val isSelected = value == selected
                     Row(

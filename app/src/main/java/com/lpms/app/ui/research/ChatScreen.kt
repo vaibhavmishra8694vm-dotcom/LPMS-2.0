@@ -248,9 +248,11 @@ fun ChatScreen(
                                         type = "text/plain"
                                         putExtra(Intent.EXTRA_TEXT, textToShare)
                                     }
-                                    context.startActivity(
-                                        Intent.createChooser(sendIntent, shareTitle),
-                                    )
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent.createChooser(sendIntent, shareTitle),
+                                        )
+                                    }
                                 },
                                 onSaveAsNote = { assistant ->
                                     chatViewModel.saveAnswerAsNote(

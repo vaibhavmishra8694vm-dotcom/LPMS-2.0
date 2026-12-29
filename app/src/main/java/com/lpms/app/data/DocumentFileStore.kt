@@ -22,6 +22,7 @@ import com.example.R
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.max
 import kotlin.math.min
 
@@ -52,7 +53,7 @@ object DocumentFileStore {
 
     fun createTempCameraPhotoUri(context: Context): Pair<File, Uri> {
         val dir = File(context.cacheDir, CAMERA_FOLDER).apply { mkdirs() }
-        val photoFile = File(dir, "case_doc_cam_${System.currentTimeMillis()}.jpg")
+        val photoFile = File(dir, "case_doc_cam_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.jpg")
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
@@ -260,39 +261,67 @@ object DocumentFileStore {
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
             val rawBitmap = BitmapFactory.decodeFile(filePath, decodeOpts) ?: return null
-            val rotationDegrees = readExifRotation(filePath)
-            if (rotationDegrees == 0f) {
+            val matrix = readExifMatrix(filePath)
+            if (matrix == null) {
                 rawBitmap
             } else {
-                val matrix = Matrix().apply { postRotate(rotationDegrees) }
-                val rotated = Bitmap.createBitmap(
-                    rawBitmap,
-                    0,
-                    0,
-                    rawBitmap.width,
-                    rawBitmap.height,
-                    matrix,
-                    true,
-                )
-                if (rotated !== rawBitmap) rawBitmap.recycle()
-                rotated
+                try {
+                    val rotated = Bitmap.createBitmap(
+                        rawBitmap,
+                        0,
+                        0,
+                        rawBitmap.width,
+                        rawBitmap.height,
+                        matrix,
+                        true,
+                    )
+                    if (rotated !== rawBitmap) rawBitmap.recycle()
+                    rotated
+                } catch (t: Throwable) {
+                    if (!rawBitmap.isRecycled) rawBitmap.recycle()
+                    throw t
+                }
             }
         }.getOrNull()
     }
 
-    private fun readExifRotation(filePath: String): Float {
+    private fun readExifMatrix(filePath: String): Matrix? {
         return runCatching {
             val exif = ExifInterface(filePath)
-            when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-                else -> 0f
+            val orientation = exif.getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL,
+            )
+            when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> Matrix().apply { postRotate(90f) }
+                ExifInterface.ORIENTATION_ROTATE_180 -> Matrix().apply { postRotate(180f) }
+                ExifInterface.ORIENTATION_ROTATE_270 -> Matrix().apply { postRotate(270f) }
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> Matrix().apply { postScale(-1f, 1f) }
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> Matrix().apply { postScale(1f, -1f) }
+                ExifInterface.ORIENTATION_TRANSPOSE -> Matrix().apply {
+                    postScale(-1f, 1f)
+                    postRotate(270f)
+                }
+                ExifInterface.ORIENTATION_TRANSVERSE -> Matrix().apply {
+                    postScale(-1f, 1f)
+                    postRotate(90f)
+                }
+                else -> null
             }
-        }.getOrDefault(0f)
+        }.getOrNull()
+    }
+
+    fun isPathInsideCaseDocuments(context: Context, filePath: String?): Boolean {
+        if (filePath.isNullOrBlank()) return false
+        return runCatching {
+            val rootCanonical = File(context.filesDir, ROOT_FOLDER).canonicalPath + File.separator
+            val fileCanonical = File(filePath).canonicalPath
+            fileCanonical.startsWith(rootCanonical)
+        }.getOrDefault(false)
     }
 
     fun getContentUri(context: Context, filePath: String): Uri? {
+        if (!isPathInsideCaseDocuments(context, filePath)) return null
         val file = File(filePath)
         if (!file.exists()) return null
         return runCatching {
@@ -343,6 +372,17 @@ object DocumentFileStore {
         if (filePath.isNullOrBlank()) return
         runCatching {
             val file = File(filePath)
+            val canonical = file.canonicalPath
+            val marker = "${File.separator}$ROOT_FOLDER${File.separator}"
+            if (!canonical.contains(marker)) return
+            if (file.exists()) file.delete()
+        }
+    }
+
+    fun deleteFileSafe(context: Context, filePath: String?) {
+        if (!isPathInsideCaseDocuments(context, filePath)) return
+        runCatching {
+            val file = File(filePath!!)
             if (file.exists()) file.delete()
         }
     }
@@ -439,19 +479,25 @@ object DocumentFileStore {
         }
     }
 
+    private val blockedExtensions = setOf("apk", "dex", "html", "htm", "xhtml", "svg", "js", "mjs", "sh")
+
     private fun resolveExtension(fileName: String, mimeType: String): String {
         val existing = fileName.substringAfterLast('.', "")
             .lowercase(Locale.US)
             .replace(Regex("[^a-z0-9]"), "")
             .take(8)
-        if (existing.isNotEmpty() && fileName.contains('.')) return existing
+        if (existing.isNotEmpty() && fileName.contains('.') && existing !in blockedExtensions) {
+            return existing
+        }
         return when {
             mimeType == "application/pdf" -> "pdf"
             mimeType == "image/png" -> "png"
             mimeType == "image/webp" -> "webp"
             mimeType.startsWith("image/") -> "jpg"
             mimeType == "text/plain" -> "txt"
-            else -> MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType) ?: "bin"
+            else -> MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
+                ?.takeIf { it !in blockedExtensions }
+                ?: "bin"
         }
     }
 

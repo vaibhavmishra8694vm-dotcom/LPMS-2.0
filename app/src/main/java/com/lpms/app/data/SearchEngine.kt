@@ -57,14 +57,22 @@ class SearchEngine(
             }
         }
 
-        if (andFtsQuery.isNotBlank()) {
-            val rows = runCatching {
+        suspend fun safeFtsSearch(ftsQuery: String): List<ChunkSearchRow> {
+            return try {
                 chunkDao.searchFtsWithMatchInfo(
                     notebookId = notebookId,
-                    ftsQuery = andFtsQuery,
+                    ftsQuery = ftsQuery,
                     rawLimit = rawLimit,
                 )
-            }.getOrDefault(emptyList())
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                emptyList()
+            }
+        }
+
+        if (andFtsQuery.isNotBlank()) {
+            val rows = safeFtsSearch(andFtsQuery)
 
             for (row in rows) {
                 if (!matchesAllExactPhrases(row.text, parsed.phrases)) continue
@@ -93,13 +101,7 @@ class SearchEngine(
         if (candidatesById.size < limit && parsed.phrases.isEmpty() && parsed.terms.size > 1) {
             val orFtsQuery = buildFtsQuery(parsed, useOr = true)
             if (orFtsQuery.isNotBlank()) {
-                val rows = runCatching {
-                    chunkDao.searchFtsWithMatchInfo(
-                        notebookId = notebookId,
-                        ftsQuery = orFtsQuery,
-                        rawLimit = rawLimit,
-                    )
-                }.getOrDefault(emptyList())
+                val rows = safeFtsSearch(orFtsQuery)
 
                 for (row in rows) {
                     if (candidatesById.containsKey(row.chunkId)) continue
@@ -146,13 +148,7 @@ class SearchEngine(
                 val expansionFtsQuery = buildExpansionFtsQuery(expansion.searchPhrases)
                 var addedViaFts = 0
                 if (expansionFtsQuery.isNotBlank()) {
-                    val rows = runCatching {
-                        chunkDao.searchFtsWithMatchInfo(
-                            notebookId = notebookId,
-                            ftsQuery = expansionFtsQuery,
-                            rawLimit = rawLimit,
-                        )
-                    }.getOrDefault(emptyList())
+                    val rows = safeFtsSearch(expansionFtsQuery)
 
                     for (row in rows) {
                         if (candidatesById.containsKey(row.chunkId)) continue
@@ -452,12 +448,10 @@ class SearchEngine(
 
             for (phrase in parsed.phrases) {
                 val phraseTokens = UNICODE_TOKEN_REGEX.findAll(phrase)
-                    .map { sanitizeFtsToken(it.value) }
+                    .map { sanitizeFtsToken(it.value, allowOperators = true) }
                     .filter { it.isNotEmpty() }
                     .toList()
-                if (phraseTokens.size == 1) {
-                    parts.add("${phraseTokens[0]}*")
-                } else if (phraseTokens.size > 1) {
+                if (phraseTokens.isNotEmpty()) {
                     parts.add("\"${phraseTokens.joinToString(" ")}\"")
                 }
             }
@@ -533,6 +527,7 @@ class SearchEngine(
             if (matchInfo == null || matchInfo.size < 20 || matchInfo.size % 4 != 0) {
                 return 0.5
             }
+            com.lpms.app.rust.LpmsRustCore.computeBm25OrNull(matchInfo)?.let { return it }
             val ints = IntArray(matchInfo.size / 4)
             ByteBuffer.wrap(matchInfo).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(ints)
 
@@ -635,15 +630,21 @@ class SearchEngine(
 
         private fun matchesAllExactPhrases(text: String, phrases: List<String>): Boolean {
             if (phrases.isEmpty()) return true
-            val normalizedText = text.replace(Regex("\\s+"), " ")
+            val normalizedText = ExtractiveSummarizer.normalizeDigits(text).replace(Regex("\\s+"), " ")
             return phrases.all { phrase ->
-                normalizedText.contains(phrase, ignoreCase = true)
+                val normPhrase = ExtractiveSummarizer.normalizeDigits(phrase).replace(Regex("\\s+"), " ").trim()
+                normPhrase.isNotEmpty() && normalizedText.contains(normPhrase, ignoreCase = true)
             }
         }
 
-        private fun sanitizeFtsToken(token: String): String {
-            val cleaned = token.filter { it.isLetterOrDigit() || Character.getType(it) == Character.NON_SPACING_MARK.toInt() || Character.getType(it) == Character.COMBINING_SPACING_MARK.toInt() }
-            return when (cleaned.uppercase()) {
+        private fun sanitizeFtsToken(token: String, allowOperators: Boolean = false): String {
+            val cleaned = token.filter {
+                it.isLetterOrDigit() ||
+                    Character.getType(it) == Character.NON_SPACING_MARK.toInt() ||
+                    Character.getType(it) == Character.COMBINING_SPACING_MARK.toInt()
+            }
+            if (allowOperators) return cleaned.lowercase(java.util.Locale.ROOT)
+            return when (cleaned.uppercase(java.util.Locale.ROOT)) {
                 "AND", "OR", "NOT", "NEAR" -> ""
                 else -> cleaned
             }
@@ -658,11 +659,18 @@ class SearchEngine(
             if (needle.isEmpty()) return
             var idx = text.indexOf(needle, startIndex = 0, ignoreCase = true)
             while (idx >= 0) {
-                val validStart = !wordPrefixOnly || idx == 0 || !text[idx - 1].isLetterOrDigit()
+                val prevIsWord = if (idx == 0) {
+                    false
+                } else {
+                    val prev = text[idx - 1]
+                    val type = Character.getType(prev)
+                    prev.isLetterOrDigit() ||
+                        type == Character.NON_SPACING_MARK.toInt() ||
+                        type == Character.COMBINING_SPACING_MARK.toInt()
+                }
+                val validStart = !wordPrefixOnly || !prevIsWord
                 if (validStart) {
-                    var endExclusive = idx + needle.length
-                    // Extend highlight slightly for prefix match to cover the matched word stem if desired?
-                    // Keeping exact matched prefix length highlights cleanly like standard search readers.
+                    val endExclusive = idx + needle.length
                     out.add(idx until endExclusive)
                 }
                 idx = text.indexOf(needle, startIndex = idx + 1, ignoreCase = true)

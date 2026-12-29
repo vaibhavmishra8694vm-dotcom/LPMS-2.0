@@ -64,6 +64,9 @@ interface ChunkDao {
     @Query("SELECT * FROM chunks WHERE sourceId = :sourceId ORDER BY chunkIndex ASC, id ASC")
     suspend fun getBySourceOnce(sourceId: Long): List<Chunk>
 
+    @Query("SELECT * FROM chunks ORDER BY id ASC")
+    suspend fun getAllOnce(): List<Chunk>
+
     @Query("DELETE FROM chunks WHERE sourceId = :sourceId")
     suspend fun deleteBySourceId(sourceId: Long)
 

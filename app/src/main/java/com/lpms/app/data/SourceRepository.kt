@@ -659,10 +659,9 @@ class SourceRepository(
         newChunks: List<Chunk>,
         summary: OcrRunSummary,
     ) {
-        // Guard against the source having been deleted while OCR was finishing
-        if (sourceDao.getById(sourceId) == null) return
-
         database.withTransaction {
+            // Guard against the source having been deleted while OCR was finishing
+            if (sourceDao.getById(sourceId) == null) return@withTransaction
             chunkDao.deleteBySourceId(sourceId)
             if (summary.hasText && newChunks.isNotEmpty()) {
                 newChunks.chunked(CHUNK_INSERT_BATCH_SIZE).forEach { batch ->
@@ -980,6 +979,13 @@ class SourceRepository(
     private fun cancelJobForSource(sourceId: Long) {
         activeJobs.remove(sourceId)?.cancel()
         clearProgress(sourceId)
+    }
+
+    fun cancelAllJobs() {
+        val jobs = activeJobs.values.toList()
+        activeJobs.clear()
+        jobs.forEach { it.cancel() }
+        _processingProgress.value = emptyMap()
     }
 
     private fun friendlyErrorMessage(t: Throwable, fallback: String): String {

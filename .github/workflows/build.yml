@@ -2,6 +2,8 @@ name: Build LPMS APK
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -21,6 +23,33 @@ jobs:
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
 
+      - name: Install Rust toolchain and Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Test Rust core (lpms-core)
+        run: cargo test --manifest-path rust/lpms-core/Cargo.toml
+
+      - name: Build Rust core Android native libraries
+        run: |
+          NDK_DIR=$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$NDK_DIR" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
+            NDK_DIR="$ANDROID_HOME/ndk/27.2.12479018"
+          fi
+          TOOLCHAIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android24-clang"
+          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$TOOLCHAIN/armv7a-linux-androideabi24-clang"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$TOOLCHAIN/x86_64-linux-android24-clang"
+          cargo build --release --manifest-path rust/lpms-core/Cargo.toml --target aarch64-linux-android
+          cargo build --release --manifest-path rust/lpms-core/Cargo.toml --target armv7-linux-androideabi
+          cargo build --release --manifest-path rust/lpms-core/Cargo.toml --target x86_64-linux-android
+          mkdir -p app/src/main/jniLibs/arm64-v8a app/src/main/jniLibs/armeabi-v7a app/src/main/jniLibs/x86_64
+          cp rust/lpms-core/target/aarch64-linux-android/release/liblpms_core.so app/src/main/jniLibs/arm64-v8a/liblpms_core.so
+          cp rust/lpms-core/target/armv7-linux-androideabi/release/liblpms_core.so app/src/main/jniLibs/armeabi-v7a/liblpms_core.so
+          cp rust/lpms-core/target/x86_64-linux-android/release/liblpms_core.so app/src/main/jniLibs/x86_64/liblpms_core.so
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 9.3.1
@@ -39,11 +68,6 @@ jobs:
           -storepass android -alias androiddebugkey -keypass android
           -keyalg RSA -keysize 2048 -validity 10000
           -dname "CN=Android Debug,O=Android,C=US"
-
-      - name: Use the fixed key for debug builds
-        run: |
-          mkdir -p ~/.android
-          cp debug.keystore ~/.android/debug.keystore
 
       - name: Set version
         run: |
