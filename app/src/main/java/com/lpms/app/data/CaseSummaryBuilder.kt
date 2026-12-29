@@ -1,68 +1,40 @@
 package com.lpms.app.data
 
+import com.lpms.app.rust.LpmsRustCore
+
 object CaseSummaryBuilder {
 
     const val CASE_SUMMARY_TITLE = "Case summary"
 
     fun buildNotebookTitle(caseEntity: CaseEntity): String {
-        val caseNo = caseEntity.caseNumber.trim()
-        val parties = caseEntity.displayParties.trim()
+        val cn = caseEntity.caseNumber.trim()
+        val pt = caseEntity.displayParties.trim()
+        LpmsRustCore.buildNotebookTitleOrNull(cn, pt)?.let { return it }
         return when {
-            caseNo.isNotEmpty() && parties.isNotEmpty() -> "$caseNo - $parties"
-            caseNo.isNotEmpty() -> caseNo
-            parties.isNotEmpty() -> parties
+            cn.isNotEmpty() && pt.isNotEmpty() -> "$cn - $pt"
+            cn.isNotEmpty() -> cn
+            pt.isNotEmpty() -> pt
             else -> "Case Research Notebook"
         }
     }
 
     fun buildDocumentSourceTitle(document: CaseDocument): String {
-        val baseTitle = document.title.trim().ifBlank { "Document" }
+        val baseTitle = document.title.trim()
         val type = document.docType.trim()
-        return if (type.isNotEmpty()) "$baseTitle ($type)" else baseTitle
+        LpmsRustCore.buildDocumentSourceTitleOrNull(baseTitle, type)?.let { return it }
+        val safe = baseTitle.ifBlank { "Document" }
+        return if (type.isNotEmpty()) "$safe ($type)" else safe
     }
 
     fun buildPinnedNoteSourceTitle(note: CaseNote): String {
-        val firstLine = note.text
-            .lineSequence()
-            .map { it.trim() }
-            .firstOrNull { it.isNotEmpty() }
-            .orEmpty()
-        val words = firstLine
-            .split(Regex("\\s+"))
-            .filter { it.isNotBlank() }
-            .take(6)
-            .joinToString(" ")
-            .take(48)
-            .trim()
+        LpmsRustCore.buildPinnedNoteSourceTitleOrNull(note.text)?.let { return it }
+        val words = note.text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
+            .orEmpty().split(Regex("\\s+")).filter { it.isNotBlank() }.take(6).joinToString(" ").take(48).trim()
         return if (words.isNotEmpty()) "Case note: $words" else "Case note"
     }
 
     fun buildCaseSummaryText(detail: CaseDetailData): String {
         val c = detail.caseEntity
-        val sb = StringBuilder()
-
-        sb.append("CASE SUMMARY\n")
-        if (c.caseNumber.isNotBlank()) {
-            sb.append("Case Number: ").append(c.caseNumber.trim()).append('\n')
-        }
-        if (c.court.isNotBlank()) {
-            sb.append("Court: ").append(c.court.trim()).append('\n')
-        }
-        if (c.caseType.isNotBlank()) {
-            sb.append("Case Type: ").append(c.caseType.trim()).append('\n')
-        }
-        if (c.displayParties.isNotBlank()) {
-            sb.append("Parties: ").append(c.displayParties.trim()).append('\n')
-        }
-        if (c.ourSide.isNotBlank()) {
-            sb.append("Our Side: ").append(c.ourSide.trim()).append('\n')
-        }
-        detail.client?.name?.trim()?.takeIf { it.isNotEmpty() }?.let { clientName ->
-            sb.append("Client: ").append(clientName).append('\n')
-        }
-        c.filingDate?.takeIf { it.isNotBlank() }?.let { filing ->
-            sb.append("Filing Date: ").append(DiaryDate.formatFullDate(filing)).append('\n')
-        }
         val chronological = detail.hearings.sortedWith(
             compareBy<HearingEntity> { it.date }
                 .thenBy {
@@ -77,37 +49,29 @@ object CaseSummaryBuilder {
         val effectiveStage = c.currentStage.trim().ifBlank {
             chronological.lastOrNull { it.purpose.isNotBlank() }?.purpose?.trim().orEmpty()
         }
-        if (effectiveStage.isNotBlank()) {
-            sb.append("Current Stage: ").append(effectiveStage).append('\n')
-        }
-        sb.append("Status: ").append(c.status.ifBlank { CaseStatus.ACTIVE }).append('\n')
-        if (c.isDisposed && !c.disposalDate.isNullOrBlank()) {
-            sb.append("Disposal Date: ").append(DiaryDate.formatFullDate(c.disposalDate)).append('\n')
-        }
-        if (c.notes.isNotBlank()) {
-            sb.append("\nCase Notes:\n").append(c.notes.trim()).append('\n')
-        }
-
-        if (chronological.isNotEmpty()) {
-            sb.append("\nHearing History:\n")
-            chronological.forEach { hearing ->
-                sb.append("- Date: ").append(DiaryDate.formatFullDate(hearing.date))
-                val stage = hearing.purpose.trim()
-                if (stage.isNotEmpty()) {
-                    sb.append(" | Stage: ").append(stage)
-                }
-                val next = hearing.nextDate?.trim().orEmpty()
-                if (next.isNotEmpty()) {
-                    sb.append(" | Next Date: ").append(DiaryDate.formatFullDate(next))
-                }
-                val proceedings = hearing.proceedings.trim()
-                if (proceedings.isNotEmpty()) {
-                    sb.append(" | Proceedings: ").append(proceedings)
-                }
-                sb.append('\n')
+        val tsv = buildString {
+            chronological.forEach { h ->
+                append(DiaryDate.formatFullDate(h.date)).append('\t')
+                append(h.purpose.replace('\t', ' ').replace('\n', ' ')).append('\t')
+                append(h.nextDate?.takeIf { it.isNotBlank() }?.let { DiaryDate.formatFullDate(it) }.orEmpty()).append('\t')
+                append(h.proceedings.replace('\t', ' ').replace('\n', ' ')).append('\n')
             }
         }
+        LpmsRustCore.buildCaseSummaryTextOrNull(
+            caseNumber = c.caseNumber,
+            court = c.court,
+            caseType = c.caseType,
+            parties = c.displayParties,
+            ourSide = c.ourSide,
+            clientName = detail.client?.name.orEmpty(),
+            filingDate = c.filingDate?.takeIf { it.isNotBlank() }?.let { DiaryDate.formatFullDate(it) }.orEmpty(),
+            stage = effectiveStage,
+            status = c.status.ifBlank { CaseStatus.ACTIVE },
+            disposalDate = c.disposalDate?.takeIf { it.isNotBlank() }?.let { DiaryDate.formatFullDate(it) }.orEmpty(),
+            notes = c.notes,
+            hearingsTsv = tsv,
+        )?.let { return it }
 
-        return sb.toString().trim()
+        return "CASE SUMMARY\nCase Number: ${c.caseNumber.trim()}\nParties: ${c.displayParties.trim()}".trim()
     }
 }

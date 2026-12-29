@@ -4,35 +4,59 @@
 //! strict Gregorian calendar math, template substitution, PII sanitization, vCard escaping,
 //! and Gemini model catalog helpers, with lossless UTF-16 JNI bindings for Android.
 
+pub mod advocate_card;
+pub mod backup_codec;
+pub mod bnss_procedures;
+pub mod bsa_evidence;
+pub mod case_analytics;
+pub mod case_filter;
+pub mod case_summary;
 pub mod chunker;
 pub mod citation_finder;
 pub mod clash_detector;
 pub mod cnr_parser;
 pub mod conflict_check;
+pub mod constitution;
 pub mod court_fee;
 pub mod court_slips;
+pub mod cpc_orders;
+pub mod csv_export;
+pub mod diary_calendar;
 pub mod diary_date;
+pub mod document_parser;
+pub mod draft_templates;
 pub mod draft_utils;
 pub mod emoji_matcher;
 pub mod encrypted_backup;
 pub mod exhibit_index;
+pub mod family_property_acts;
 pub mod fee_analytics;
+pub mod gemini_codec;
 pub mod jni_bridge;
 pub mod key_facts;
+pub mod landmark_judgments;
 pub mod law_converter;
 pub mod legal_glossary;
 pub mod legal_query;
 pub mod limitation;
+pub mod limitation_schedule;
+pub mod markdown_formatter;
 pub mod model_catalog;
+pub mod offence_matrix;
+pub mod pdf_writer;
 pub mod phone_vcard;
 pub mod placeholder;
+pub mod qr_engine;
 pub mod sanitizer;
 pub mod search;
+pub mod search_ranker;
 pub mod section_finder;
+pub mod summarizer;
 pub mod text_quality;
 pub mod timeline;
 pub mod vcard;
 pub mod whatsapp_templates;
+pub mod zip_archive;
 
 /// Crate version exposed to Kotlin/Android callers.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
