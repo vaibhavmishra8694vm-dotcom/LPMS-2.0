@@ -117,6 +117,12 @@ fun LpmsApp(
                         lpmsViewModel.navigateTo(Screen.Settings)
                     }
                 },
+                onLegalToolsClick = {
+                    coroutineScope.launch {
+                        drawerState.close()
+                        lpmsViewModel.navigateTo(Screen.LegalTools)
+                    }
+                },
             )
         },
     ) {
@@ -266,6 +272,14 @@ fun LpmsApp(
                 Screen.Settings -> SettingsScreen(
                     settingsViewModel = resolvedSettingsViewModel,
                     onNavigateBack = { lpmsViewModel.navigateBack() },
+                    isDrawerOpen = drawerState.isOpen,
+                )
+
+                Screen.LegalTools -> com.lpms.app.ui.tools.LegalToolsScreen(
+                    onNavigateBack = { lpmsViewModel.navigateBack() },
+                    onCreateCaseFromParsed = { _, _, _, _, _ ->
+                        lpmsViewModel.navigateTo(Screen.CaseList)
+                    },
                     isDrawerOpen = drawerState.isOpen,
                 )
 

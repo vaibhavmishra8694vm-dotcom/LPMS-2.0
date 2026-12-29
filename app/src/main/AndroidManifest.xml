@@ -4,6 +4,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-feature
         android:name="android.hardware.camera"
         android:required="false" />
@@ -30,6 +32,34 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name="com.lpms.app.data.HearingReminderReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name="com.lpms.app.data.BootCompletedReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name="com.lpms.app.data.AutoBackupReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name="com.lpms.app.widget.TodayHearingsWidgetProvider"
+            android:exported="true"
+            android:label="Today's Hearings">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/today_hearings_widget_info" />
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -24,6 +24,8 @@ data class ClientEntity(
 }
 
 fun formatPhoneWithCountryCode(countryCode: String, rawNumber: String): String {
+    com.lpms.app.rust.LpmsRustCore.formatPhoneWithCodeOrNull(countryCode, rawNumber)
+        ?.let { return it }
     val trimmed = rawNumber.trim()
     if (trimmed.isEmpty()) return ""
     if (trimmed.startsWith("+")) return trimmed

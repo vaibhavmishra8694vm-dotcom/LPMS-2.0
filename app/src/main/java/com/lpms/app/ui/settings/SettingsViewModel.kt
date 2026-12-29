@@ -19,11 +19,15 @@ import com.lpms.app.data.GeminiResult
 import com.lpms.app.data.GeminiService
 import com.lpms.app.data.GeminiSettings
 import com.lpms.app.data.GeminiSettingsRepository
+import com.lpms.app.data.HearingReminderScheduler
 import com.lpms.app.data.LpmsSettings
 import com.lpms.app.data.SettingsRepository
 import com.lpms.app.data.TextSizeOption
 import com.lpms.app.data.ThemeMode
 import com.lpms.app.data.UsageCounter
+import com.lpms.app.data.ZipBackupManager
+import com.lpms.app.rust.LpmsRustCore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +35,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface GeminiConnectionTestState {
     data object Idle : GeminiConnectionTestState
@@ -141,16 +146,40 @@ class SettingsViewModel(
         viewModelScope.launch { repository.setShowDisposedInSearch(show) }
     }
 
-    fun setHearingRemindersEnabled(enabled: Boolean) {
-        viewModelScope.launch { repository.setHearingRemindersEnabled(enabled) }
+    fun setHearingRemindersEnabled(enabled: Boolean, context: Context? = null) {
+        viewModelScope.launch {
+            repository.setHearingRemindersEnabled(enabled)
+            if (context != null) {
+                HearingReminderScheduler.syncSchedules(
+                    context.applicationContext,
+                    settings.value.copy(hearingRemindersEnabled = enabled),
+                )
+            }
+        }
     }
 
-    fun setReminderDayBefore(enabled: Boolean) {
-        viewModelScope.launch { repository.setReminderDayBefore(enabled) }
+    fun setReminderDayBefore(enabled: Boolean, context: Context? = null) {
+        viewModelScope.launch {
+            repository.setReminderDayBefore(enabled)
+            if (context != null) {
+                HearingReminderScheduler.syncSchedules(
+                    context.applicationContext,
+                    settings.value.copy(reminderDayBefore = enabled),
+                )
+            }
+        }
     }
 
-    fun setReminderMorningOf(enabled: Boolean) {
-        viewModelScope.launch { repository.setReminderMorningOf(enabled) }
+    fun setReminderMorningOf(enabled: Boolean, context: Context? = null) {
+        viewModelScope.launch {
+            repository.setReminderMorningOf(enabled)
+            if (context != null) {
+                HearingReminderScheduler.syncSchedules(
+                    context.applicationContext,
+                    settings.value.copy(reminderMorningOf = enabled),
+                )
+            }
+        }
     }
 
     fun setAppLockEnabled(enabled: Boolean) {
@@ -384,6 +413,47 @@ class SettingsViewModel(
             }
             onResult(result)
         }
+    }
+
+    fun exportFullZipBackup(
+        context: Context,
+        passphrase: String,
+        onResult: (Result<String>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val result = runCatching {
+                val file = ZipBackupManager.exportFullBackup(context, passphrase)
+                ZipBackupManager.shareBackupFile(context, file)
+                file.name
+            }
+            onResult(result)
+        }
+    }
+
+    fun importFullZipBackup(
+        context: Context,
+        uri: Uri,
+        passphrase: String,
+        onResult: (Result<BackupSummary>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val result = runCatching {
+                ZipBackupManager.importFullBackup(context, uri, passphrase)
+            }
+            onResult(result)
+        }
+    }
+
+    suspend fun isEncryptedBackupUri(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val header = ByteArray(16)
+            val count = context.contentResolver.openInputStream(uri)?.use { it.read(header) } ?: 0
+            if (count >= 8) {
+                LpmsRustCore.isEncryptedBackup(header.copyOf(count))
+            } else {
+                false
+            }
+        }.getOrDefault(false)
     }
 
     fun clearAllData(

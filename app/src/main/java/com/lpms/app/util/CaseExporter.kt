@@ -8,6 +8,10 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
 import androidx.core.content.FileProvider
 import com.example.R
 import com.lpms.app.data.AdvocateProfileEntity
@@ -107,6 +111,8 @@ object CaseExporter {
     }
 
     fun buildSafePdfFileName(caseNumber: String, caseId: Long): String {
+        com.lpms.app.rust.LpmsRustCore.buildSafePdfFileNameOrNull(caseNumber, caseId)
+            ?.let { return it }
         val safeName = caseNumber
             .ifBlank { "case_$caseId" }
             .replace(Regex("[^A-Za-z0-9_-]"), "_")
@@ -231,20 +237,33 @@ object CaseExporter {
             return 64f
         }
 
+        fun buildStaticLayout(text: String, paint: Paint, widthPx: Int): StaticLayout {
+            val tp = TextPaint(paint)
+            val safeW = widthPx.coerceAtLeast(16)
+            return StaticLayout.Builder.obtain(text, 0, text.length, tp, safeW)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setIncludePad(false)
+                .setLineSpacing(2f, 1.0f)
+                .build()
+        }
+
+        fun drawStaticText(target: Canvas, text: String, x: Float, yTop: Float, paint: Paint, widthPx: Int): Float {
+            val sl = buildStaticLayout(text, paint, widthPx)
+            target.save()
+            target.translate(x, yTop)
+            sl.draw(target)
+            target.restore()
+            return sl.height.toFloat()
+        }
+
+        fun drawSingleLineEllipsized(target: Canvas, text: String, x: Float, baselineY: Float, paint: Paint, maxW: Float) {
+            val safe = TextUtils.ellipsize(text, TextPaint(paint), maxW.coerceAtLeast(16f), TextUtils.TruncateAt.END).toString()
+            target.drawText(safe, x, baselineY, paint)
+        }
+
         // Page 1 Header banner
         canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 84f, headerBgPaint)
         canvas.drawText("CASE FILE", MARGIN_H, 28f, subtitlePaint)
-        canvas.drawText(
-            c.caseNumber.ifBlank { "Untitled Case" },
-            MARGIN_H,
-            54f,
-            titlePaint,
-        )
-        if (c.court.isNotBlank()) {
-            canvas.drawText(c.court, MARGIN_H, 71f, subtitlePaint)
-        }
-
-        // Status pill top-right inside header
         val pillText = c.status
         val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (c.isDisposed) disposedBg else activeBg
@@ -255,6 +274,20 @@ object CaseExporter {
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val pillW = pillTextPaint.measureText(pillText) + 22f
+        val titleMaxW = (CONTENT_WIDTH - pillW - 14f).coerceAtLeast(120f)
+        drawSingleLineEllipsized(
+            canvas,
+            c.caseNumber.ifBlank { "Untitled Case" },
+            MARGIN_H,
+            54f,
+            titlePaint,
+            titleMaxW,
+        )
+        if (c.court.isNotBlank()) {
+            drawSingleLineEllipsized(canvas, c.court, MARGIN_H, 71f, subtitlePaint, titleMaxW)
+        }
+
+        // Status pill top-right inside header
         val pillRect = RectF(PAGE_WIDTH - MARGIN_H - pillW, 34f, PAGE_WIDTH - MARGIN_H, 56f)
         canvas.drawRoundRect(pillRect, 11f, 11f, pillPaint)
         canvas.drawText(pillText, pillRect.left + 11f, pillRect.top + 14.5f, pillTextPaint)
@@ -296,26 +329,27 @@ object CaseExporter {
         val labelColW = 110f
         val valueColW = CONTENT_WIDTH - labelColW - 24f
 
-        // Pre-measure details box height
-        val wrappedDetails = detailRows.map { (k, v) ->
-            k to wrapText(v, valuePaint, valueColW)
+        // Pre-measure details box height using StaticLayout (Devanagari-safe)
+        val detailLayouts = detailRows.map { (k, v) ->
+            val paintToUse = if (k == "Parties") valueBoldPaint else valuePaint
+            Triple(k, paintToUse, buildStaticLayout(v.trim().ifEmpty { "—" }, paintToUse, valueColW.toInt()))
         }
-        val cardContentHeight = wrappedDetails.sumOf { (_, lines) ->
-            (lines.size * 15) + 8
+        val cardContentHeight = detailLayouts.sumOf { (_, _, sl) ->
+            sl.height + 10
         }.toFloat() + 18f
 
         val detailsRect = RectF(MARGIN_H, y, PAGE_WIDTH - MARGIN_H, y + cardContentHeight)
         canvas.drawRoundRect(detailsRect, 10f, 10f, cardFillPaint)
         canvas.drawRoundRect(detailsRect, 10f, 10f, borderPaint)
 
-        var dy = y + 20f
-        wrappedDetails.forEach { (label, lines) ->
-            canvas.drawText(label, MARGIN_H + 12f, dy, labelPaint)
-            val paintToUse = if (label == "Parties") valueBoldPaint else valuePaint
-            lines.forEachIndexed { idx, line ->
-                canvas.drawText(line, MARGIN_H + 12f + labelColW, dy + idx * 15f, paintToUse)
-            }
-            dy += lines.size * 15f + 8f
+        var dy = y + 12f
+        detailLayouts.forEach { (label, _, sl) ->
+            canvas.drawText(label, MARGIN_H + 12f, dy + 10f, labelPaint)
+            canvas.save()
+            canvas.translate(MARGIN_H + 12f + labelColW, dy)
+            sl.draw(canvas)
+            canvas.restore()
+            dy += sl.height + 10f
         }
 
         y = detailsRect.bottom + 24f
@@ -356,14 +390,18 @@ object CaseExporter {
         } else {
             y = drawHearingTableHeader(y)
             detail.hearings.forEach { hearing: HearingEntity ->
-                val dateLines = listOf(DiaryDate.formatTableDate(hearing.date))
-                val prevLines = listOf(hearing.previousDate?.let { DiaryDate.formatTableDate(it) } ?: "—")
-                val stageLines = wrapText(hearing.purpose.ifBlank { "Scheduled" }, cellPaint, colWidths[2] - 12f)
-                val procLines = wrapText(hearing.proceedings.ifBlank { "—" }, cellPaint, colWidths[3] - 12f)
-                val nextLines = listOf(hearing.nextDate?.let { DiaryDate.formatTableDate(it) } ?: "—")
-
-                val maxLines = maxOf(dateLines.size, prevLines.size, stageLines.size, procLines.size, nextLines.size)
-                val rowH = maxOf(24f, maxLines * 13f + 10f)
+                val colTexts = listOf(
+                    DiaryDate.formatTableDate(hearing.date),
+                    hearing.previousDate?.let { DiaryDate.formatTableDate(it) } ?: "—",
+                    hearing.purpose.ifBlank { "Scheduled" },
+                    hearing.proceedings.ifBlank { "—" },
+                    hearing.nextDate?.let { DiaryDate.formatTableDate(it) } ?: "—",
+                )
+                val colLayouts = colTexts.mapIndexed { idx, txt ->
+                    buildStaticLayout(txt, cellPaint, (colWidths[idx] - 12f).toInt())
+                }
+                val maxH = colLayouts.maxOf { it.height }.toFloat()
+                val rowH = maxOf(24f, maxH + 12f)
 
                 if (y + rowH > PAGE_HEIGHT - MARGIN_BOTTOM) {
                     y = startNextPage("Hearing History (cont.)")
@@ -373,14 +411,14 @@ object CaseExporter {
                 val rowRect = RectF(MARGIN_H, y, PAGE_WIDTH - MARGIN_H, y + rowH)
                 canvas.drawRect(rowRect, borderPaint)
 
-                val allCols = listOf(dateLines, prevLines, stageLines, procLines, nextLines)
                 var cx = MARGIN_H
-                allCols.forEachIndexed { colIdx, lines ->
-                    lines.forEachIndexed { lineIdx, text ->
-                        canvas.drawText(text, cx + 6f, y + 15f + lineIdx * 13f, cellPaint)
-                    }
+                colLayouts.forEachIndexed { colIdx, sl ->
+                    canvas.save()
+                    canvas.translate(cx + 6f, y + 6f)
+                    sl.draw(canvas)
+                    canvas.restore()
                     cx += colWidths[colIdx]
-                    if (colIdx < allCols.lastIndex) {
+                    if (colIdx < colLayouts.lastIndex) {
                         canvas.drawLine(cx, y, cx, y + rowH, borderPaint)
                     }
                 }
@@ -398,18 +436,15 @@ object CaseExporter {
             y += 10f
 
             detail.documents.forEach { doc ->
-                val lineText = "• ${doc.title} (${doc.docType})"
-                val wrapped = wrapText(lineText, valuePaint, CONTENT_WIDTH - 24f)
-                val itemH = wrapped.size * 15f + 10f
+                val sl = buildStaticLayout("• ${doc.title} (${doc.docType})", valuePaint, (CONTENT_WIDTH - 24f).toInt())
+                val itemH = sl.height + 16f
                 if (y + itemH > PAGE_HEIGHT - MARGIN_BOTTOM) {
                     y = startNextPage("Documents (cont.)")
                 }
                 val itemRect = RectF(MARGIN_H, y, PAGE_WIDTH - MARGIN_H, y + itemH)
                 canvas.drawRoundRect(itemRect, 8f, 8f, cardFillPaint)
                 canvas.drawRoundRect(itemRect, 8f, 8f, borderPaint)
-                wrapped.forEachIndexed { idx, line ->
-                    canvas.drawText(line, MARGIN_H + 12f, y + 16f + idx * 15f, valuePaint)
-                }
+                drawStaticText(canvas, "• ${doc.title} (${doc.docType})", MARGIN_H + 12f, y + 8f, valuePaint, (CONTENT_WIDTH - 24f).toInt())
                 y += itemH + 6f
             }
             y += 14f
@@ -425,17 +460,19 @@ object CaseExporter {
             y += 10f
 
             pinnedNotes.forEach { note ->
-                val wrapped = wrapText("• ${note.text.trim()}", valuePaint, CONTENT_WIDTH - 24f)
-                val itemH = wrapped.size * 15f + 12f
+                val text = "• ${note.text.trim()}"
+                val sl = buildStaticLayout(text, valuePaint, (CONTENT_WIDTH - 24f).toInt())
+                val itemH = sl.height + 16f
                 if (y + itemH > PAGE_HEIGHT - MARGIN_BOTTOM) {
                     y = startNextPage("Pinned Notes (cont.)")
                 }
                 val itemRect = RectF(MARGIN_H, y, PAGE_WIDTH - MARGIN_H, y + itemH)
                 canvas.drawRoundRect(itemRect, 8f, 8f, cardFillPaint)
                 canvas.drawRoundRect(itemRect, 8f, 8f, borderPaint)
-                wrapped.forEachIndexed { idx, line ->
-                    canvas.drawText(line, MARGIN_H + 12f, y + 16f + idx * 15f, valuePaint)
-                }
+                canvas.save()
+                canvas.translate(MARGIN_H + 12f, y + 8f)
+                sl.draw(canvas)
+                canvas.restore()
                 y += itemH + 6f
             }
         }
@@ -445,8 +482,13 @@ object CaseExporter {
 
         val outDir = File(context.cacheDir, "shared_pdfs").apply { mkdirs() }
         val outFile = File(outDir, buildSafePdfFileName(c.caseNumber, c.id))
-        FileOutputStream(outFile).use { out ->
-            pdfDocument.writeTo(out)
+        try {
+            FileOutputStream(outFile).use { out ->
+                pdfDocument.writeTo(out)
+            }
+        } catch (t: Throwable) {
+            outFile.delete()
+            throw t
         }
         return outFile
         } finally {

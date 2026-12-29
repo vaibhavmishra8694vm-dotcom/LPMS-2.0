@@ -22,8 +22,11 @@ import java.io.File
         CaseDocument::class,
         CaseNote::class,
         Draft::class,
+        FeeEntry::class,
+        CaseTask::class,
+        CaseWitness::class,
     ],
-    version = 11,
+    version = 13,
     exportSchema = false,
 )
 abstract class LpmsDatabase : RoomDatabase() {
@@ -37,6 +40,9 @@ abstract class LpmsDatabase : RoomDatabase() {
     abstract fun caseDocumentDao(): CaseDocumentDao
     abstract fun caseNoteDao(): CaseNoteDao
     abstract fun draftDao(): DraftDao
+    abstract fun feeDao(): FeeDao
+    abstract fun caseTaskDao(): CaseTaskDao
+    abstract fun caseWitnessDao(): CaseWitnessDao
 
     companion object {
         val MIGRATION_2_3 = object : Migration(2, 3) {
@@ -368,6 +374,71 @@ abstract class LpmsDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `fee_entries` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `caseId` INTEGER NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `amountRupees` INTEGER NOT NULL,
+                        `date` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `paymentMode` TEXT NOT NULL,
+                        `receiptNumber` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`caseId`) REFERENCES `cases`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_fee_entries_caseId` ON `fee_entries` (`caseId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_fee_entries_date` ON `fee_entries` (`date`)")
+            }
+        }
+
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `case_tasks` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `caseId` INTEGER NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `done` INTEGER NOT NULL,
+                        `dueDate` TEXT NOT NULL,
+                        `assignee` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`caseId`) REFERENCES `cases`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_case_tasks_caseId` ON `case_tasks` (`caseId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_case_tasks_dueDate` ON `case_tasks` (`dueDate`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `case_witnesses` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `caseId` INTEGER NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `phone` TEXT NOT NULL,
+                        `role` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `notes` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`caseId`) REFERENCES `cases`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_case_witnesses_caseId` ON `case_witnesses` (`caseId`)")
+
+                db.execSQL("ALTER TABLE `case_documents` ADD COLUMN `exhibitMark` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `case_documents` ADD COLUMN `exhibitDate` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `case_documents` ADD COLUMN `admissibility` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         private const val DB_NAME = "lpms_case_diary.db"
         private const val V9_BACKUP_FILE_NAME = "lpms_backup_v9.db"
         private const val V10_BACKUP_FILE_NAME = "lpms_backup_v10.db"
@@ -438,6 +509,8 @@ abstract class LpmsDatabase : RoomDatabase() {
                             MIGRATION_8_9,
                             MIGRATION_9_10,
                             MIGRATION_10_11,
+                            MIGRATION_11_12,
+                            MIGRATION_12_13,
                         )
                         .build()
                         .also { instance = it }

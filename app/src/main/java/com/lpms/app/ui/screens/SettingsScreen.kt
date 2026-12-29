@@ -1,9 +1,13 @@
 package com.lpms.app.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -39,6 +43,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.FolderCopy
+import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
@@ -90,6 +95,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -123,6 +129,7 @@ private enum class SettingsDialog {
     GEMINI_MAX_LENGTH,
     GEMINI_CONSENT_ENABLE,
     GEMINI_CONSENT_TEST,
+    EXPORT_ZIP_BACKUP,
     CLEAR_STEP_1,
     CLEAR_STEP_2,
     TERMS,
@@ -156,6 +163,8 @@ fun SettingsScreen(
     var activeDialog by remember { mutableStateOf<SettingsDialog?>(null) }
     var showModelPickerSheet by remember { mutableStateOf(false) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingZipImportUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingZipIsEncrypted by remember { mutableStateOf(false) }
 
     val appVersion = remember(context) {
         runCatching {
@@ -172,11 +181,68 @@ fun SettingsScreen(
     val apiKeySaveFailedMsg = stringResource(R.string.settings_gemini_key_save_failed_msg)
     val apiKeyRemovedMsg = stringResource(R.string.settings_gemini_key_removed_msg)
 
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            settingsViewModel.setHearingRemindersEnabled(true, context)
+        } else {
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar("Notification permission is required for hearing reminders.")
+            }
+        }
+    }
+
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
             pendingImportUri = uri
+        }
+    }
+
+    val zipImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                pendingZipIsEncrypted = settingsViewModel.isEncryptedBackupUri(context, uri)
+                pendingZipImportUri = uri
+            }
+        }
+    }
+
+    var autoBackupConfig by remember(context) {
+        mutableStateOf(com.lpms.app.data.AutoBackupScheduler.loadConfig(context))
+    }
+    val autoBackupFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            val uriStr = uri.toString()
+            com.lpms.app.data.AutoBackupScheduler.saveAndSchedule(
+                context = context,
+                enabled = true,
+                treeUri = uriStr,
+                intervalDays = 7,
+            )
+            autoBackupConfig = com.lpms.app.data.AutoBackupScheduler.loadConfig(context)
+            coroutineScope.launch {
+                val res = com.lpms.app.data.AutoBackupScheduler.runBackupToSafFolder(context, uriStr)
+                res.onSuccess { name ->
+                    autoBackupConfig = com.lpms.app.data.AutoBackupScheduler.loadConfig(context)
+                    snackbarHostState.showSnackbar("Auto-backup enabled & saved: $name")
+                }.onFailure { err ->
+                    snackbarHostState.showSnackbar(err.message ?: "Folder saved; initial backup failed.")
+                }
+            }
         }
     }
 
@@ -418,14 +484,32 @@ fun SettingsScreen(
                         title = stringResource(R.string.settings_section_notifications),
                     ) {
                         SettingsSwitchRow(
-                            icon = Icons.Rounded.NotificationsNone,
+                            icon = if (settings.hearingRemindersEnabled) {
+                                Icons.Rounded.NotificationsActive
+                            } else {
+                                Icons.Rounded.NotificationsNone
+                            },
                             iconTint = moduleColors.research.content,
                             iconBg = moduleColors.research.container,
                             title = stringResource(R.string.settings_hearing_reminders_label),
-                            subtitle = "${stringResource(R.string.settings_hearing_reminders_desc)} (Coming soon — notifications not yet enabled)",
-                            checked = false,
-                            enabled = false,
-                            onCheckedChange = {},
+                            subtitle = stringResource(R.string.settings_hearing_reminders_desc),
+                            checked = settings.hearingRemindersEnabled,
+                            enabled = true,
+                            onCheckedChange = { enable ->
+                                if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    val granted = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.POST_NOTIFICATIONS,
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (granted) {
+                                        settingsViewModel.setHearingRemindersEnabled(true, context)
+                                    } else {
+                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                } else {
+                                    settingsViewModel.setHearingRemindersEnabled(enable, context)
+                                }
+                            },
                             testTag = "settings_reminders_master_switch",
                         )
                         SettingsGroupDivider()
@@ -435,9 +519,9 @@ fun SettingsScreen(
                             iconBg = moduleColors.research.container,
                             title = stringResource(R.string.settings_reminder_day_before_label),
                             subtitle = stringResource(R.string.settings_reminder_day_before_desc),
-                            checked = false,
-                            enabled = false,
-                            onCheckedChange = {},
+                            checked = settings.reminderDayBefore,
+                            enabled = settings.hearingRemindersEnabled,
+                            onCheckedChange = { settingsViewModel.setReminderDayBefore(it, context) },
                             testTag = "settings_reminder_evening_switch",
                         )
                         SettingsGroupDivider()
@@ -447,9 +531,9 @@ fun SettingsScreen(
                             iconBg = moduleColors.research.container,
                             title = stringResource(R.string.settings_reminder_morning_of_label),
                             subtitle = stringResource(R.string.settings_reminder_morning_of_desc),
-                            checked = false,
-                            enabled = false,
-                            onCheckedChange = {},
+                            checked = settings.reminderMorningOf,
+                            enabled = settings.hearingRemindersEnabled,
+                            onCheckedChange = { settingsViewModel.setReminderMorningOf(it, context) },
                             testTag = "settings_reminder_morning_switch",
                         )
                     }
@@ -460,6 +544,55 @@ fun SettingsScreen(
                     SettingsSectionGroup(
                         title = stringResource(R.string.settings_section_data),
                     ) {
+                        SettingsChoiceRow(
+                            icon = Icons.Rounded.FolderZip,
+                            iconTint = moduleColors.caseFiles.content,
+                            iconBg = moduleColors.caseFiles.container,
+                            title = "Full Backup (ZIP / Encrypted)",
+                            subtitle = "Database, fee ledger, PDFs, scans, photo & QR — optional password encryption",
+                            onClick = { activeDialog = SettingsDialog.EXPORT_ZIP_BACKUP },
+                            testTag = "settings_export_zip_backup_row",
+                        )
+                        SettingsGroupDivider()
+                        SettingsChoiceRow(
+                            icon = Icons.Rounded.Download,
+                            iconTint = moduleColors.caseFiles.content,
+                            iconBg = moduleColors.caseFiles.container,
+                            title = "Restore Full Backup (.zip / .lpmsbak)",
+                            subtitle = "Restore encrypted or plain full archive including attached documents",
+                            onClick = {
+                                zipImportLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                            },
+                            testTag = "settings_import_zip_backup_row",
+                        )
+                        SettingsGroupDivider()
+                        SettingsSwitchRow(
+                            icon = Icons.Rounded.FolderCopy,
+                            iconTint = moduleColors.research.content,
+                            iconBg = moduleColors.research.container,
+                            title = "Weekly Auto-Backup (Local Folder)",
+                            subtitle = if (autoBackupConfig.treeUri.isNotBlank()) {
+                                "Every ${autoBackupConfig.intervalDays} days to selected folder"
+                            } else {
+                                "Tap to pick a safe folder for automatic weekly ZIP backups"
+                            },
+                            checked = autoBackupConfig.enabled && autoBackupConfig.treeUri.isNotBlank(),
+                            onCheckedChange = { enable ->
+                                if (enable && autoBackupConfig.treeUri.isBlank()) {
+                                    autoBackupFolderLauncher.launch(null)
+                                } else {
+                                    com.lpms.app.data.AutoBackupScheduler.saveAndSchedule(
+                                        context = context,
+                                        enabled = enable,
+                                        treeUri = autoBackupConfig.treeUri,
+                                        intervalDays = autoBackupConfig.intervalDays,
+                                    )
+                                    autoBackupConfig = com.lpms.app.data.AutoBackupScheduler.loadConfig(context)
+                                }
+                            },
+                            testTag = "settings_auto_backup_switch",
+                        )
+                        SettingsGroupDivider()
                         SettingsChoiceRow(
                             icon = Icons.Rounded.FileUpload,
                             iconTint = moduleColors.caseList.content,
@@ -804,6 +937,67 @@ fun SettingsScreen(
             )
         }
 
+        SettingsDialog.EXPORT_ZIP_BACKUP -> {
+            var passphrase by remember { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { activeDialog = null },
+                shape = CardCornerShape,
+                containerColor = MaterialTheme.colorScheme.surface,
+                title = {
+                    Text(
+                        text = "Export Full Backup",
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Includes all cases, clients, hearings, fee ledger, notebooks, PDFs, scanned images, profile photo, and payment QR. Leave password blank for a standard .zip, or enter a password to encrypt (.lpmsbak) using Rust PBKDF2-HMAC-SHA256.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextField(
+                            value = passphrase,
+                            onValueChange = { passphrase = it },
+                            label = { Text("Password (optional)") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = lpmsTonalTextFieldColors(accentColor = moduleColors.caseFiles.content),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_zip_export_password"),
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val pass = passphrase
+                            activeDialog = null
+                            settingsViewModel.exportFullZipBackup(context, pass) { result ->
+                                coroutineScope.launch {
+                                    result.onSuccess { fileName ->
+                                        snackbarHostState.showSnackbar("Backup ready: $fileName")
+                                    }.onFailure { err ->
+                                        snackbarHostState.showSnackbar(err.message ?: exportFailedMsg)
+                                    }
+                                }
+                            }
+                        },
+                        shape = PillShape,
+                    ) {
+                        Text("Export & Share")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { activeDialog = null }) {
+                        Text(stringResource(R.string.diary_cancel))
+                    }
+                },
+            )
+        }
+
         SettingsDialog.TERMS -> {
             AlertDialog(
                 onDismissRequest = { activeDialog = null },
@@ -831,6 +1025,81 @@ fun SettingsScreen(
         }
 
         null -> Unit
+    }
+
+    pendingZipImportUri?.let { uri ->
+        var passphrase by remember(uri) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { pendingZipImportUri = null },
+            shape = CardCornerShape,
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = if (pendingZipIsEncrypted) "Decrypt & Restore Backup" else "Restore Full Backup",
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (pendingZipIsEncrypted) {
+                            "This archive is encrypted (.lpmsbak). Restoring replaces current cases, fee ledger, and attached files."
+                        } else {
+                            "Restoring replaces current cases, clients, hearings, fee ledger, and attached document files."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (pendingZipIsEncrypted) {
+                        TextField(
+                            value = passphrase,
+                            onValueChange = { passphrase = it },
+                            label = { Text("Backup Password") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = lpmsTonalTextFieldColors(accentColor = moduleColors.caseFiles.content),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_zip_import_password"),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !pendingZipIsEncrypted || passphrase.isNotBlank(),
+                    onClick = {
+                        val pass = passphrase
+                        pendingZipImportUri = null
+                        settingsViewModel.importFullZipBackup(context, uri, pass) { result ->
+                            coroutineScope.launch {
+                                result.onSuccess { summary ->
+                                    snackbarHostState.showSnackbar(
+                                        context.getString(
+                                            R.string.settings_backup_import_success,
+                                            summary.casesCount,
+                                            summary.clientsCount,
+                                            summary.hearingsCount,
+                                        ),
+                                    )
+                                }.onFailure { err ->
+                                    snackbarHostState.showSnackbar(err.message ?: importFailedMsg)
+                                }
+                            }
+                        }
+                    },
+                    shape = PillShape,
+                ) {
+                    Text(stringResource(R.string.settings_import_action))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingZipImportUri = null }) {
+                    Text(stringResource(R.string.diary_cancel))
+                }
+            },
+        )
     }
 
     pendingImportUri?.let { uri ->

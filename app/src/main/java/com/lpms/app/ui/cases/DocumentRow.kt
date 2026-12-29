@@ -98,6 +98,9 @@ fun DocumentRow(
         }
     }
     val subtitleMeta = buildString {
+        if (document.exhibitMark.isNotBlank()) {
+            append("[${document.exhibitMark}] · ")
+        }
         append(document.docType)
         append(" · ")
         append(sizeText)

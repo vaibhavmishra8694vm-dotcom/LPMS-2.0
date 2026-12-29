@@ -56,4 +56,7 @@ data class CaseDocument(
     val pageCount: Int? = null,
     val addedAt: Long = System.currentTimeMillis(),
     val note: String? = null,
+    val exhibitMark: String = "",
+    val exhibitDate: String = "",
+    val admissibility: String = "",
 )
