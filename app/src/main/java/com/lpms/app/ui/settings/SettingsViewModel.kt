@@ -19,11 +19,15 @@ import com.lpms.app.data.GeminiResult
 import com.lpms.app.data.GeminiService
 import com.lpms.app.data.GeminiSettings
 import com.lpms.app.data.GeminiSettingsRepository
+import com.lpms.app.data.HearingReminderScheduler
 import com.lpms.app.data.LpmsSettings
 import com.lpms.app.data.SettingsRepository
 import com.lpms.app.data.TextSizeOption
 import com.lpms.app.data.ThemeMode
 import com.lpms.app.data.UsageCounter
+import com.lpms.app.data.ZipBackupManager
+import com.lpms.app.rust.LpmsRustCore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +35,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface GeminiConnectionTestState {
     data object Idle : GeminiConnectionTestState
