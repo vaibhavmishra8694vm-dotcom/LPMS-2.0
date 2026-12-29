@@ -567,9 +567,9 @@ private fun renderEditedBitmap(
         postTranslate(-source.width / 2f, -source.height / 2f)
         // Fit into viewport
         postScale(fitScale, fitScale)
-        // Apply user rotation, flip, zoom, and pan around viewport center
-        postRotate(rotationDegrees.toFloat())
+        // Apply flip, zoom, rotation, and pan around viewport center (matches Compose graphicsLayer order)
         postScale(if (flippedHorizontal) -scale else scale, scale)
+        postRotate(rotationDegrees.toFloat())
         postTranslate(vw / 2f + offsetX, vh / 2f + offsetY)
         // Shift cropRect top-left to (0, 0) and scale to output dimensions
         postTranslate(-cropRect.left, -cropRect.top)

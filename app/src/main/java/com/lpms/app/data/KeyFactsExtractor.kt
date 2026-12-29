@@ -41,12 +41,12 @@ object KeyFactsExtractor {
     //    - Number + Lakh/Crore/लाख/करोड़/रुपये
     //    - Plain numbers with commas (e.g. 1,50,000 or 25,000.50)
     private val CURRENCY_PREFIX_AMOUNT_REGEX = Regex(
-        "(?:₹|Rs\\.?|INR|रुपये|रु\\.?)\\s*\\d[\\d,]*(?:\\.\\d+)?(?:\\s*(?:Lakhs?|Lacs?|Crores?|Thousand|लाख|करोड़|हजार|हज़ार))?(?:\\s*/-)?",
+        "(?:₹|(?<!\\p{L})(?:Rs\\.?|INR|रुपये|रु\\.?))\\s*\\d[\\d,]*(?:\\.\\d+)?(?:\\s*(?:Lakhs?|Lacs?|Crores?|Thousand|लाख|करोड़|करोड|हजार|हज़ार))?(?:\\s*/-)?",
         RegexOption.IGNORE_CASE,
     )
 
     private val SUFFIXED_UNIT_AMOUNT_REGEX = Regex(
-        "\\b\\d[\\d,]*(?:\\.\\d+)?\\s*(?:Lakhs?|Lacs?|Crores?|लाख|करोड़|रुपये)\\b(?:\\s*(?:रुपये|only))?",
+        "(?<![\\p{L}\\p{N}])\\d[\\d,]*(?:\\.\\d+)?\\s*(?:Lakhs?|Lacs?|Crores?|लाख|करोड़|करोड|रुपये)(?![\\p{L}\\p{M}])(?:\\s*(?:रुपये|only))?",
         RegexOption.IGNORE_CASE,
     )
 
@@ -59,11 +59,11 @@ object KeyFactsExtractor {
     private val CASE_FIR_REGEX = Regex(
         pattern = buildString {
             append("(?:")
-            append("\\b(?:FIR|F\\.I\\.R\\.?|Crime|Case|Criminal\\s+Case|Civil\\s+Suit|Execution\\s+Case|Misc\\.?\\s*Case)\\s*(?:No\\.?|Number|#|:)?\\s*[A-Za-z0-9./-]*\\d+[A-Za-z0-9./-]*(?:\\s*(?:of|/)\\s*(?:19|20)?\\d{2,4})?")
+            append("\\b(?:FIR|F\\.I\\.R\\.?|Crime|Case|Criminal\\s+Case|Civil\\s+Suit|Execution\\s+Case|Misc\\.?\\s*Case)\\s*(?:No\\.?|Number|#|:)\\s*[A-Za-z0-9./-]*\\d+[A-Za-z0-9./-]*(?:\\s*(?:of|/)\\s*(?:19|20)?\\d{2,4})?")
             append("|")
-            append("\\b(?:W\\.?P\\.?(?:\\s*\\([A-Za-z.]+\\))?|Cr\\.?M\\.?P\\.?|Crl\\.?(?:\\s*[A-Za-z.]+){0,2}|S\\.?L\\.?P\\.?(?:\\s*\\([A-Za-z.]+\\))?|M\\.?Cr\\.?C\\.?|F\\.?A\\.?|S\\.?A\\.?|R\\.?F\\.?A\\.?|R\\.?S\\.?A\\.?|C\\.?S\\.?|O\\.?S\\.?)\\s*(?:No\\.?|/|(?=\\d))[\\s./-]*[A-Za-z0-9./-]*\\d+[A-Za-z0-9./-]*(?:\\s*(?:of|/)\\s*(?:19|20)?\\d{2,4})?")
+            append("\\b(?:W\\.?P\\.?(?:\\s*\\([A-Za-z.]+\\))?|Cr\\.?M\\.?P\\.?|Crl\\.?(?:\\s*[A-Za-z.]+){0,2}|S\\.?L\\.?P\\.?(?:\\s*\\([A-Za-z.]+\\))?|M\\.?Cr\\.?C\\.?|F\\.?A\\.?|S\\.?A\\.?|R\\.?F\\.?A\\.?|R\\.?S\\.?A\\.?|C\\.?S\\.?|O\\.?S\\.?)(?:\\s*(?:No\\.?|/|(?=[0-9]))[\\s./-]*)?[A-Za-z0-9]+(?:[./-][A-Za-z0-9]+)*(?:\\s*(?:of|/)\\s*(?:19|20)?\\d{2,4})?")
             append("|")
-            append("(?:एफआईआर|एफ\\.आई\\.आर\\.?|प्रकरण\\s+क्रमांक|अपराध\\s+क्रमांक|दांडिक\\s+प्रकरण|दीवानी\\s+प्रकरण)\\s*(?:सं\\.?|संख्या|क्र\\.?|क्रमांक|नंबर|No\\.?|:)?\\s*[A-Za-z0-9./-]*\\d+[A-Za-z0-9./-]*")
+            append("(?:एफआईआर|एफ\\.आई\\.आर\\.?|प्रकरण\\s+क्रमांक|अपराध\\s+क्रमांक|दांडिक\\s+प्रकरण|दीवानी\\s+प्रकरण)\\s*(?:सं\\.?|संख्या|क्र\\.?|क्रमांक|नंबर|No\\.?|:)?\\s*[A-Za-z0-9./-]*\\d+[A-Za-z0-9./-]*(?:\\s*/\\s*(?:19|20)?\\d{2,4})?")
             append(")")
         },
         options = setOf(RegexOption.IGNORE_CASE),
@@ -75,13 +75,15 @@ object KeyFactsExtractor {
             append("(?:")
             append("\\bSupreme\\s+Court(?:\\s+of\\s+India)?\\b")
             append("|")
-            append("\\b(?:[A-Z][A-Za-z]+\\s+){0,2}High\\s+Court(?:\\s+of\\s+[A-Z][A-Za-z]+(?:\\s+[A-Z][A-Za-z]+){0,2})?\\b")
+            append("\\b(?:(?!The\\b|In\\b|Of\\b|Before\\b|Hon\\b)[A-Z][A-Za-z]+\\s+){0,2}High\\s+Court(?:\\s+of\\s+[A-Z][A-Za-z]+(?:\\s+[A-Z][A-Za-z]+){0,2})?\\b")
             append("|")
-            append("\\b(?:Principal\\s+|Additional\\s+|Chief\\s+)?(?:District\\s+and\\s+Sessions|District\\s+&\\s+Sessions|District|Sessions)\\s+Court\\b")
+            append("\\b(?:Principal\\s+|Additional\\s+|Chief\\s+)?(?:District\\s+and\\s+Sessions|District\\s+&\\s+Sessions|District|Sessions|Family)\\s+Court\\b")
             append("|")
-            append("\\b(?:[A-Z][A-Za-z]+\\s+){0,3}Tribunal\\b")
+            append("\\b(?:Chief\\s+|Additional\\s+|Judicial\\s+)?Magistrate(?:\\s+Court)?\\b")
             append("|")
-            append("(?:सर्वोच्च\\s+न्यायालय|उच्चतम\\s+न्यायालय|(?:[\\u0900-\\u097F]+\\s+){0,2}उच्च\\s+न्यायालय|जिला\\s+(?:एवं\\s+सत्र\\s+)?न्यायालय|सत्र\\s+न्यायालय|अधिकरण)")
+            append("\\b(?:(?!The\\b|In\\b|Before\\b)[A-Z][A-Za-z]+\\s+){0,3}(?:Tribunal|Consumer\\s+Commission|Lok\\s+Adalat)\\b")
+            append("|")
+            append("(?:सर्वोच्च\\s+न्यायालय|उच्चतम\\s+न्यायालय|(?:[\\u0904-\\u0963]+\\s+){0,2}उच्च\\s+न्यायालय|परिवार\\s+न्यायालय|जिला\\s+(?:एवं\\s+सत्र\\s+)?न्यायालय|सत्र\\s+न्यायालय|अधिकरण)")
             append(")")
         },
     )

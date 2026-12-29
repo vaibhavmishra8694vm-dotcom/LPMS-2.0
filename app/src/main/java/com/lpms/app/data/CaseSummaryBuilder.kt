@@ -63,8 +63,19 @@ object CaseSummaryBuilder {
         c.filingDate?.takeIf { it.isNotBlank() }?.let { filing ->
             sb.append("Filing Date: ").append(DiaryDate.formatFullDate(filing)).append('\n')
         }
+        val chronological = detail.hearings.sortedWith(
+            compareBy<HearingEntity> { it.date }
+                .thenBy {
+                    when (it.purpose.trim().lowercase()) {
+                        "filed" -> 0
+                        "disposed" -> 2
+                        else -> 1
+                    }
+                }
+                .thenBy { it.id },
+        )
         val effectiveStage = c.currentStage.trim().ifBlank {
-            detail.hearings.firstOrNull { it.purpose.isNotBlank() }?.purpose?.trim().orEmpty()
+            chronological.lastOrNull { it.purpose.isNotBlank() }?.purpose?.trim().orEmpty()
         }
         if (effectiveStage.isNotBlank()) {
             sb.append("Current Stage: ").append(effectiveStage).append('\n')
@@ -77,11 +88,8 @@ object CaseSummaryBuilder {
             sb.append("\nCase Notes:\n").append(c.notes.trim()).append('\n')
         }
 
-        if (detail.hearings.isNotEmpty()) {
+        if (chronological.isNotEmpty()) {
             sb.append("\nHearing History:\n")
-            val chronological = detail.hearings.sortedWith(
-                compareBy<HearingEntity> { it.date }.thenBy { it.id },
-            )
             chronological.forEach { hearing ->
                 sb.append("- Date: ").append(DiaryDate.formatFullDate(hearing.date))
                 val stage = hearing.purpose.trim()

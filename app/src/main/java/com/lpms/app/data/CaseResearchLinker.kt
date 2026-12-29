@@ -151,13 +151,15 @@ class CaseResearchLinker(
                         OcrJobManager.jobsState,
                     ) { notebook, sources, ocrJobs ->
                         if (notebook == null) {
-                            dropLinkForCase(caseId)
                             CaseNotebookStatus()
                         } else {
                             val docCount = sources.count { it.type != SourceType.NOTE }
                             val noteCount = sources.count { it.type == SourceType.NOTE }
                             val sourceIds = sources.map { it.id }.toSet()
-                            val activeOcr = sourceIds.firstNotNullOfOrNull { sid -> ocrJobs[sid] }
+                            val activeOcr = sourceIds
+                                .mapNotNull { sid -> ocrJobs[sid] }
+                                .firstOrNull { it.stage == OcrStage.RUNNING }
+                                ?: sourceIds.firstNotNullOfOrNull { sid -> ocrJobs[sid] }
                             val processing = sources.count { it.status == SourceStatus.PROCESSING }
                             CaseNotebookStatus(
                                 link = link,
@@ -175,7 +177,7 @@ class CaseResearchLinker(
 
     /**
      * Observes the linked case for a notebook. If the linked case no longer exists in Room,
-     * drops the stale link silently and emits null.
+     * emits null without mutating persisted state during collection.
      */
     fun observeLinkedCaseForNotebook(notebookId: Long): Flow<CaseEntity?> {
         return allLinksFlow
@@ -184,14 +186,7 @@ class CaseResearchLinker(
                 if (link == null) {
                     flowOf(null)
                 } else {
-                    database.caseDao().observeCaseById(link.caseId).map { caseEntity ->
-                        if (caseEntity == null) {
-                            dropLinkForCase(link.caseId)
-                            null
-                        } else {
-                            caseEntity
-                        }
-                    }
+                    database.caseDao().observeCaseById(link.caseId)
                 }
             }
     }
@@ -278,16 +273,23 @@ class CaseResearchLinker(
             rawTitle = CaseSummaryBuilder.CASE_SUMMARY_TITLE,
             rawBody = summaryText,
         )
+        mergeLinkUpdate(existingLink.caseId) { current ->
+            current.copy(summarySourceId = newSummarySourceId)
+        }
 
         // 2. Send unsent CaseDocuments (PDFs and Images only)
         for (doc in detail.documents) {
             if (doc.id in sentDocIds) continue
             val kind = classifyDocument(doc)
-            val file = File(doc.filePath)
             if (kind == SupportedDocKind.UNSUPPORTED) {
                 skippedTitles.add(doc.title.ifBlank { "Untitled document" })
                 continue
             }
+            if (!DocumentFileStore.isPathInsideCaseDocuments(appContext, doc.filePath)) {
+                skippedTitles.add(doc.title.ifBlank { "Invalid file path" })
+                continue
+            }
+            val file = File(doc.filePath)
             if (!file.exists()) {
                 skippedTitles.add(doc.title.ifBlank { "Missing file" })
                 continue
@@ -310,6 +312,9 @@ class CaseResearchLinker(
             if (result.isSuccess) {
                 sentDocIds.add(doc.id)
                 addedDocs++
+                mergeLinkUpdate(existingLink.caseId) { current ->
+                    current.copy(sentDocumentIds = current.sentDocumentIds + doc.id)
+                }
             } else {
                 skippedTitles.add(doc.title.ifBlank { "Untitled document" })
             }
@@ -326,14 +331,10 @@ class CaseResearchLinker(
             )
             sentNoteIds.add(note.id)
             addedNotes++
+            mergeLinkUpdate(existingLink.caseId) { current ->
+                current.copy(sentNoteIds = current.sentNoteIds + note.id)
+            }
         }
-
-        val updatedLink = existingLink.copy(
-            sentDocumentIds = sentDocIds,
-            sentNoteIds = sentNoteIds,
-            summarySourceId = newSummarySourceId,
-        )
-        saveLink(updatedLink)
 
         return CaseResearchSyncResult(
             notebookId = notebookId,
@@ -360,6 +361,12 @@ class CaseResearchLinker(
             return@withContext SingleDocumentSendResult(
                 success = false,
                 unsupportedTitle = document.title.ifBlank { "Document" },
+            )
+        }
+        if (!DocumentFileStore.isPathInsideCaseDocuments(appContext, document.filePath)) {
+            return@withContext SingleDocumentSendResult(
+                success = false,
+                errorMessage = "Document file path is outside app storage.",
             )
         }
         val file = File(document.filePath)
@@ -456,10 +463,13 @@ class CaseResearchLinker(
             )
         }
 
-        // If sent to this case's linked notebook, record document.id so future sync won't duplicate it
-        val caseLink = getValidLinkForCase(document.caseId)
-        if (caseLink != null && caseLink.notebookId == resolvedNotebookId) {
-            saveLink(caseLink.copy(sentDocumentIds = caseLink.sentDocumentIds + document.id))
+        // If sent to this case's linked notebook, record document.id atomically so future sync won't duplicate it
+        mergeLinkUpdate(document.caseId) { current ->
+            if (current.notebookId == resolvedNotebookId) {
+                current.copy(sentDocumentIds = current.sentDocumentIds + document.id)
+            } else {
+                current
+            }
         }
 
         SingleDocumentSendResult(
@@ -467,6 +477,10 @@ class CaseResearchLinker(
             notebookId = resolvedNotebookId,
             notebookTitle = resolvedNotebookTitle,
         )
+    }
+
+    suspend fun clearAll() {
+        dataStore.edit { it.clear() }
     }
 
     suspend fun onNotebookDeleted(notebookId: Long) {
@@ -497,6 +511,18 @@ class CaseResearchLinker(
         dataStore.edit { prefs ->
             val current = decodeLinks(prefs[Keys.LINKS_JSON].orEmpty()).toMutableMap()
             current[link.caseId] = link
+            prefs[Keys.LINKS_JSON] = encodeLinks(current)
+        }
+    }
+
+    private suspend fun mergeLinkUpdate(
+        caseId: Long,
+        transform: (CaseNotebookLink) -> CaseNotebookLink,
+    ) {
+        dataStore.edit { prefs ->
+            val current = decodeLinks(prefs[Keys.LINKS_JSON].orEmpty()).toMutableMap()
+            val existing = current[caseId] ?: return@edit
+            current[caseId] = transform(existing)
             prefs[Keys.LINKS_JSON] = encodeLinks(current)
         }
     }

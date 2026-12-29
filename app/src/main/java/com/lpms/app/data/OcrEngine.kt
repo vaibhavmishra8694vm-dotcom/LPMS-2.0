@@ -78,12 +78,10 @@ object OcrEngine {
                     val recognizedText = try {
                         currentCoroutineContext().ensureActive()
                         val inputImage = InputImage.fromBitmap(bitmap, 0)
-                        val result = recognizer.process(inputImage).awaitCancellable()
+                        val result = recognizer.process(inputImage).awaitCancellableWithBitmap(bitmap)
                         formatMlKitResult(result)
-                    } finally {
-                        if (!bitmap.isRecycled) {
-                            bitmap.recycle()
-                        }
+                    } catch (e: CancellationException) {
+                        throw e
                     }
 
                     currentCoroutineContext().ensureActive()
@@ -123,12 +121,10 @@ object OcrEngine {
             val recognizedText = try {
                 currentCoroutineContext().ensureActive()
                 val inputImage = InputImage.fromBitmap(bitmap, 0)
-                val result = recognizer.process(inputImage).awaitCancellable()
+                val result = recognizer.process(inputImage).awaitCancellableWithBitmap(bitmap)
                 formatMlKitResult(result)
-            } finally {
-                if (!bitmap.isRecycled) {
-                    bitmap.recycle()
-                }
+            } catch (e: CancellationException) {
+                throw e
             }
 
             currentCoroutineContext().ensureActive()
@@ -150,7 +146,7 @@ object OcrEngine {
             val srcW = pdfPage.width.coerceAtLeast(1)
             val srcH = pdfPage.height.coerceAtLeast(1)
             val longest = max(srcW, srcH).toFloat()
-            val scale = (TARGET_LONGEST_SIDE_PX.toFloat() / longest).coerceIn(0.5f, MAX_RENDER_SCALE)
+            val scale = (TARGET_LONGEST_SIDE_PX.toFloat() / longest).coerceIn(0.01f, MAX_RENDER_SCALE)
             val targetW = (srcW * scale).roundToInt().coerceAtLeast(1)
             val targetH = (srcH * scale).roundToInt().coerceAtLeast(1)
 
@@ -197,11 +193,16 @@ object OcrEngine {
         val scale = TARGET_LONGEST_SIDE_PX.toFloat() / curLongest.toFloat()
         val dstW = (oriented.width * scale).roundToInt().coerceAtLeast(1)
         val dstH = (oriented.height * scale).roundToInt().coerceAtLeast(1)
-        val scaled = Bitmap.createScaledBitmap(oriented, dstW, dstH, true)
-        if (scaled !== oriented && !oriented.isRecycled) {
-            oriented.recycle()
+        return try {
+            val scaled = Bitmap.createScaledBitmap(oriented, dstW, dstH, true)
+            if (scaled !== oriented && !oriented.isRecycled) {
+                oriented.recycle()
+            }
+            scaled
+        } catch (t: Throwable) {
+            if (!oriented.isRecycled) oriented.recycle()
+            throw t
         }
-        return scaled
     }
 
     private fun applyExifOrientation(bitmap: Bitmap, file: File): Bitmap {
@@ -217,52 +218,91 @@ object OcrEngine {
             ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
             ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
             ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.preScale(-1f, 1f)
-            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.preScale(1f, -1f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postScale(-1f, 1f)
+                matrix.postRotate(270f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postScale(-1f, 1f)
+                matrix.postRotate(90f)
+            }
             else -> return bitmap
         }
 
-        val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-        if (rotated !== bitmap && !bitmap.isRecycled) {
-            bitmap.recycle()
+        return try {
+            val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+            if (rotated !== bitmap && !bitmap.isRecycled) {
+                bitmap.recycle()
+            }
+            rotated
+        } catch (t: Throwable) {
+            if (!bitmap.isRecycled) bitmap.recycle()
+            throw t
         }
-        return rotated
+    }
+
+    private fun <T> sortByReadingOrder(
+        items: List<T>,
+        bandFactor: Float,
+        boxOf: (T) -> android.graphics.Rect?,
+    ): List<T> {
+        val withBox = ArrayList<Pair<T, android.graphics.Rect>>()
+        val withoutBox = ArrayList<T>()
+        for (item in items) {
+            val rect = boxOf(item)
+            if (rect != null) withBox.add(item to rect) else withoutBox.add(item)
+        }
+        // Strictly transitive sort by (top, left) before clustering into stable horizontal bands
+        withBox.sortWith(compareBy({ it.second.top }, { it.second.left }))
+
+        val ordered = ArrayList<T>(items.size)
+        val currentBand = ArrayList<Pair<T, android.graphics.Rect>>()
+        var bandTop = 0
+        var bandHeight = 1
+
+        fun flushBand() {
+            if (currentBand.isEmpty()) return
+            currentBand.sortWith(compareBy({ it.second.left }, { it.second.top }))
+            for (entry in currentBand) ordered.add(entry.first)
+            currentBand.clear()
+        }
+
+        for (entry in withBox) {
+            val rect = entry.second
+            val h = rect.height().coerceAtLeast(1)
+            if (currentBand.isEmpty()) {
+                bandTop = rect.top
+                bandHeight = h
+                currentBand.add(entry)
+            } else {
+                val threshold = min(bandHeight, h) * bandFactor
+                if (rect.top - bandTop < threshold) {
+                    currentBand.add(entry)
+                    bandHeight = min(bandHeight, h)
+                } else {
+                    flushBand()
+                    bandTop = rect.top
+                    bandHeight = h
+                    currentBand.add(entry)
+                }
+            }
+        }
+        flushBand()
+        ordered.addAll(withoutBox)
+        return ordered
     }
 
     private fun formatMlKitResult(result: Text): String {
         val blocks = result.textBlocks
         if (blocks.isEmpty()) return ""
 
-        val sortedBlocks = blocks.sortedWith(
-            Comparator { a, b ->
-                val ra = a.boundingBox
-                val rb = b.boundingBox
-                if (ra == null || rb == null) return@Comparator 0
-                val minHeight = min(ra.height(), rb.height()).coerceAtLeast(1)
-                val sameRowBand = kotlin.math.abs(ra.top - rb.top) < (minHeight * 0.45f)
-                if (sameRowBand) {
-                    ra.left.compareTo(rb.left)
-                } else {
-                    ra.top.compareTo(rb.top)
-                }
-            },
-        )
+        val sortedBlocks = sortByReadingOrder(blocks, bandFactor = 0.45f) { it.boundingBox }
 
         return sortedBlocks
             .mapNotNull { block ->
-                val sortedLines = block.lines.sortedWith(
-                    Comparator { a, b ->
-                        val ra = a.boundingBox
-                        val rb = b.boundingBox
-                        if (ra == null || rb == null) return@Comparator 0
-                        val minHeight = min(ra.height(), rb.height()).coerceAtLeast(1)
-                        if (kotlin.math.abs(ra.top - rb.top) < (minHeight * 0.5f)) {
-                            ra.left.compareTo(rb.left)
-                        } else {
-                            ra.top.compareTo(rb.top)
-                        }
-                    },
-                )
+                val sortedLines = sortByReadingOrder(block.lines, bandFactor = 0.5f) { it.boundingBox }
                 val joined = sortedLines
                     .map { it.text.trim() }
                     .filter { it.isNotEmpty() }
@@ -273,7 +313,13 @@ object OcrEngine {
             .trim()
     }
 
-    private suspend fun <T> Task<T>.awaitCancellable(): T {
+    private suspend fun <T> Task<T>.awaitCancellableWithBitmap(bitmap: Bitmap): T {
+        // ML Kit cannot cancel an in-flight native inference; recycle only once the Task finishes.
+        addOnCompleteListener {
+            if (!bitmap.isRecycled) {
+                bitmap.recycle()
+            }
+        }
         return suspendCancellableCoroutine { continuation ->
             addOnSuccessListener { value ->
                 if (continuation.isActive) {

@@ -387,19 +387,28 @@ abstract class LpmsDatabase : RoomDatabase() {
                     SQLiteDatabase.openDatabase(
                         dbFile.absolutePath,
                         null,
-                        SQLiteDatabase.OPEN_READONLY,
-                    ).use { it.version }
+                        SQLiteDatabase.OPEN_READWRITE,
+                    ).use { sqlDb ->
+                        val ver = sqlDb.version
+                        if (ver in 1..maxSourceVersion) {
+                            runCatching { sqlDb.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { it.moveToFirst() } }
+                        }
+                        ver
+                    }
                 }.getOrDefault(0)
                 if (existingVersion in 1..maxSourceVersion) {
                     val tempFile = File(appContext.filesDir, "$backupFileName.tmp")
-                    dbFile.inputStream().use { input ->
-                        tempFile.outputStream().use { output ->
-                            input.copyTo(output)
+                    try {
+                        dbFile.inputStream().use { input ->
+                            tempFile.outputStream().use { output ->
+                                input.copyTo(output)
+                            }
                         }
-                    }
-                    if (!tempFile.renameTo(backupFile)) {
-                        tempFile.copyTo(backupFile, overwrite = false)
-                        tempFile.delete()
+                        if (!tempFile.renameTo(backupFile)) {
+                            tempFile.copyTo(backupFile, overwrite = false)
+                        }
+                    } finally {
+                        if (tempFile.exists()) tempFile.delete()
                     }
                 }
             }
@@ -430,7 +439,6 @@ abstract class LpmsDatabase : RoomDatabase() {
                             MIGRATION_9_10,
                             MIGRATION_10_11,
                         )
-                        .fallbackToDestructiveMigration(dropAllTables = true)
                         .build()
                         .also { instance = it }
                 }

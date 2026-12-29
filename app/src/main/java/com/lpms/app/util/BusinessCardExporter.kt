@@ -53,15 +53,26 @@ object BusinessCardExporter {
     fun saveEditedProfileBitmap(context: Context, bitmap: Bitmap): String? {
         return runCatching {
             val scaled = scaleDownSquareFriendly(bitmap, maxDim = 720)
+            val targetFile = File(context.filesDir, "advocate_photo_${System.currentTimeMillis()}.jpg")
+            try {
+                FileOutputStream(targetFile).use { out ->
+                    check(scaled.compress(Bitmap.CompressFormat.JPEG, 92, out)) {
+                        "JPEG compression failed"
+                    }
+                }
+            } catch (t: Throwable) {
+                if (targetFile.exists()) targetFile.delete()
+                throw t
+            } finally {
+                if (scaled !== bitmap && !scaled.isRecycled) scaled.recycle()
+            }
+
             context.filesDir.listFiles { file ->
-                file.name.startsWith("advocate_photo_") && file.name.endsWith(".jpg")
+                file.name.startsWith("advocate_photo_") &&
+                    file.name.endsWith(".jpg") &&
+                    file.absolutePath != targetFile.absolutePath
             }?.forEach { it.delete() }
 
-            val targetFile = File(context.filesDir, "advocate_photo_${System.currentTimeMillis()}.jpg")
-            FileOutputStream(targetFile).use { out ->
-                scaled.compress(Bitmap.CompressFormat.JPEG, 92, out)
-            }
-            if (scaled != bitmap) scaled.recycle()
             targetFile.absolutePath
         }.getOrNull()
     }
@@ -71,9 +82,11 @@ object BusinessCardExporter {
      */
     fun copyPhotoToInternalStorage(context: Context, sourceUri: Uri): String? {
         val decoded = decodeBitmapFromUri(context, sourceUri) ?: return null
-        val path = saveEditedProfileBitmap(context, decoded)
-        decoded.recycle()
-        return path
+        return try {
+            saveEditedProfileBitmap(context, decoded)
+        } finally {
+            if (!decoded.isRecycled) decoded.recycle()
+        }
     }
 
     fun loadProfileBitmap(photoPath: String?): Bitmap? {

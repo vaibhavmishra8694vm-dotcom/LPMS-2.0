@@ -17,10 +17,18 @@ object ContactActions {
     }
 
     fun openWhatsApp(context: Context, phone: String, countryCode: String = "+91") {
-        val formatted = formatPhoneWithCountryCode(countryCode, phone)
-        val digitsOnly = formatted.filter { it.isDigit() }
-        if (digitsOnly.isEmpty()) return
-        val waNumber = if (digitsOnly.length == 10) "91$digitsOnly" else digitsOnly
+        val ccDigits = countryCode.filter { it.isDigit() }.ifBlank { "91" }
+        val localDigits = phone.filter { it.isDigit() }.trimStart('0')
+        if (localDigits.isEmpty()) return
+        val waNumber = if (phone.trim().startsWith("+")) {
+            phone.filter { it.isDigit() }
+        } else if (localDigits.length == 10 && ccDigits == "91") {
+            "91$localDigits"
+        } else if (localDigits.startsWith(ccDigits) && localDigits.length > 10) {
+            localDigits
+        } else {
+            "$ccDigits$localDigits"
+        }
         val uri = Uri.parse("https://wa.me/$waNumber")
         val intent = Intent(Intent.ACTION_VIEW, uri)
         runCatching { context.startActivity(intent) }

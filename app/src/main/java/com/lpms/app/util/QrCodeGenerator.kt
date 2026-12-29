@@ -68,35 +68,56 @@ object QrCodeGenerator {
         return bitmap
     }
 
+    private fun escapeVCard(value: String): String {
+        com.lpms.app.rust.LpmsRustCore.escapeVCardOrNull(value)?.let { return it }
+        return value
+            .replace("\\", "\\\\")
+            .replace("\r\n", "\\n")
+            .replace("\r", "\\n")
+            .replace("\n", "\\n")
+            .replace(";", "\\;")
+            .replace(",", "\\,")
+    }
+
+    private fun truncateUtf8(bytes: ByteArray, maxBytes: Int): ByteArray {
+        if (bytes.size <= maxBytes) return bytes
+        var end = maxBytes
+        // Back up over UTF-8 continuation bytes (10xxxxxx) so we never split a multi-byte character
+        while (end > 0 && (bytes[end].toInt() and 0xC0) == 0x80) {
+            end--
+        }
+        return bytes.copyOf(end)
+    }
+
     fun buildVCard(profile: AdvocateProfileEntity): String {
         val sb = StringBuilder()
         sb.append("BEGIN:VCARD\nVERSION:3.0\n")
         val fn = profile.formattedAdvocateName.ifBlank { "Advocate" }
-        sb.append("FN:").append(fn).append('\n')
+        sb.append("FN:").append(escapeVCard(fn)).append('\n')
         if (profile.designation.isNotBlank()) {
-            sb.append("TITLE:").append(profile.designation.trim()).append('\n')
+            sb.append("TITLE:").append(escapeVCard(profile.designation.trim())).append('\n')
         }
         if (profile.fullMobile.isNotBlank()) {
-            sb.append("TEL;TYPE=CELL:").append(profile.fullMobile.replace(" ", "")).append('\n')
+            sb.append("TEL;TYPE=CELL:").append(escapeVCard(profile.fullMobile.replace(" ", ""))).append('\n')
         }
         if (profile.fullAlternateMobile.isNotBlank()) {
-            sb.append("TEL;TYPE=WORK:").append(profile.fullAlternateMobile.replace(" ", "")).append('\n')
+            sb.append("TEL;TYPE=WORK:").append(escapeVCard(profile.fullAlternateMobile.replace(" ", ""))).append('\n')
         }
         if (profile.email.isNotBlank()) {
-            sb.append("EMAIL:").append(profile.email.trim()).append('\n')
+            sb.append("EMAIL:").append(escapeVCard(profile.email.trim())).append('\n')
         }
         if (profile.website.isNotBlank()) {
             val url = profile.website.trim().let {
                 if (it.startsWith("http://", true) || it.startsWith("https://", true)) it else "https://$it"
             }
-            sb.append("URL:").append(url).append('\n')
+            sb.append("URL:").append(escapeVCard(url)).append('\n')
         }
         if (profile.officeAddress.isNotBlank()) {
-            val cleanAddr = profile.officeAddress.trim().replace("\n", ", ")
-            sb.append("ADR:;;").append(cleanAddr).append(";;;;\n")
+            val cleanAddr = profile.officeAddress.trim().replace("\r\n", ", ").replace("\r", ", ").replace("\n", ", ")
+            sb.append("ADR:;;").append(escapeVCard(cleanAddr)).append(";;;;\n")
         }
         if (profile.barCouncilNo.isNotBlank()) {
-            sb.append("NOTE:Bar Council No. ").append(profile.barCouncilNo.trim()).append('\n')
+            sb.append("NOTE:Bar Council No. ").append(escapeVCard(profile.barCouncilNo.trim())).append('\n')
         }
         sb.append("END:VCARD")
         return sb.toString()
@@ -136,8 +157,8 @@ object QrCodeGenerator {
 
     fun encode(text: String): QrMatrix {
         val rawBytes = text.toByteArray(Charsets.UTF_8)
-        // Truncate safely if extremely long beyond Version 10 capacity (271 bytes)
-        val payload = if (rawBytes.size > 271) rawBytes.copyOf(271) else rawBytes
+        // Truncate safely on UTF-8 codepoint boundary beyond Version 10 capacity (271 bytes)
+        val payload = truncateUtf8(rawBytes, 271)
 
         val spec = VERSION_SPECS.firstOrNull { candidate ->
             val charCountBits = if (candidate.version <= 9) 8 else 16

@@ -71,6 +71,7 @@ object ExtractiveSummarizer {
      */
     fun normalizeDigits(text: String): String {
         if (text.isEmpty()) return text
+        com.lpms.app.rust.LpmsRustCore.normalizeDigitsOrNull(text)?.let { return it }
         var hasDevanagariDigit = false
         for (ch in text) {
             if (ch in '\u0966'..'\u096F') {

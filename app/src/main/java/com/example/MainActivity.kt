@@ -97,6 +97,18 @@ class MainActivity : ComponentActivity() {
             }
 
             var isUnlocked by rememberSaveable { mutableStateOf(false) }
+            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            DisposableEffect(lifecycleOwner, this@MainActivity) {
+                val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP && !this@MainActivity.isChangingConfigurations) {
+                        isUnlocked = false
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose {
+                    lifecycleOwner.lifecycle.removeObserver(observer)
+                }
+            }
 
             LpmsTheme(
                 darkTheme = darkTheme,
@@ -121,6 +133,7 @@ private fun AppLockGate(
 ) {
     val context = LocalContext.current
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var hasAutoPrompted by rememberSaveable { mutableStateOf(false) }
 
     val legacyConfirmLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -149,7 +162,10 @@ private fun AppLockGate(
     }
 
     LaunchedEffect(Unit) {
-        triggerAuth()
+        if (!hasAutoPrompted) {
+            hasAutoPrompted = true
+            triggerAuth()
+        }
     }
 
     Box(

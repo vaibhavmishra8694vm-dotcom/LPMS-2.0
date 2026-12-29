@@ -103,6 +103,14 @@ object OcrJobManager {
         }
     }
 
+    fun cancelAll() {
+        synchronized(lock) {
+            queue.clear()
+            activeJob?.cancel(CancellationException("All app data cleared."))
+            _jobsState.update { emptyMap() }
+        }
+    }
+
     private fun startNextLocked() {
         val next = queue.pollFirst()
         if (next == null) {

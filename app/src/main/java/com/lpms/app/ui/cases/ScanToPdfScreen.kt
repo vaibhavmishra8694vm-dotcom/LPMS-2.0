@@ -112,10 +112,10 @@ fun ScanToPdfScreen(
     val defaultScanTitle = remember {
         "Scan ${SimpleDateFormat("dd MMM HHmm", Locale.getDefault()).format(Date())}"
     }
-    var docTitle by remember { mutableStateOf(defaultScanTitle) }
-    var selectedType by remember { mutableStateOf(CaseDocumentType.PETITION) }
+    var docTitle by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(defaultScanTitle) }
+    var selectedType by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(CaseDocumentType.PETITION) }
     val scannedPages = remember { mutableStateListOf<File>() }
-    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    var pendingCameraPath by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
 
     val cameraDeniedMsg = stringResource(R.string.photo_camera_permission_denied)
     val tooLargeMsg = stringResource(R.string.case_doc_too_large_error)
@@ -123,8 +123,8 @@ fun ScanToPdfScreen(
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture(),
     ) { success ->
-        val file = pendingCameraFile
-        pendingCameraFile = null
+        val file = pendingCameraPath?.let(::File)
+        pendingCameraPath = null
         if (success && file != null && file.exists() && file.length() > 0L) {
             scannedPages.add(file)
         } else {
@@ -133,9 +133,19 @@ fun ScanToPdfScreen(
     }
 
     fun launchCameraCapture() {
-        val (file, uri) = DocumentFileStore.createTempCameraPhotoUri(context)
-        pendingCameraFile = file
-        takePictureLauncher.launch(uri)
+        var createdFile: File? = null
+        runCatching {
+            val (file, uri) = DocumentFileStore.createTempCameraPhotoUri(context)
+            createdFile = file
+            pendingCameraPath = file.absolutePath
+            takePictureLauncher.launch(uri)
+        }.onFailure {
+            createdFile?.delete()
+            pendingCameraPath = null
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar("Camera is unavailable on this device.")
+            }
+        }
     }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
@@ -170,6 +180,8 @@ fun ScanToPdfScreen(
                 uris.mapNotNull { uri ->
                     try {
                         DocumentFileStore.copyUriToScanTemp(context, uri)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
                     } catch (_: DocumentFileStore.FileTooLargeException) {
                         hitTooLarge = true
                         null
@@ -187,15 +199,11 @@ fun ScanToPdfScreen(
 
     fun closeAndCleanup() {
         if (isBusy) return
+        pendingCameraPath?.let { File(it).delete() }
+        pendingCameraPath = null
         scannedPages.forEach { it.delete() }
         scannedPages.clear()
         onDismiss()
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            pendingCameraFile?.delete()
-        }
     }
 
     Dialog(

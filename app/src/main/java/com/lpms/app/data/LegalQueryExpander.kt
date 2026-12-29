@@ -181,33 +181,33 @@ object LegalQueryExpander {
         "(?:ipc|i\\.p\\.c\\.?|indian\\s+penal\\s+code|bns|b\\.n\\.s\\.?|bharatiya\\s+nyaya\\s+sanhita|" +
             "crpc|cr\\.p\\.c\\.?|cr\\s+p\\s+c|criminal\\s+procedure\\s+code|" +
             "bnss|b\\.n\\.s\\.s\\.?|bharatiya\\s+nagarik\\s+suraksha\\s+sanhita|" +
-            "आईपीसी|भा\\.दं\\.सं\\.?|भारतीय\\s+दंड\\s+संहिता|बीएनएस|भारतीय\\s+न्याय\\s+संहिता|" +
-            "सीआरपीसी|दं\\.प्र\\.सं\\.?|बीएनएसएस)"
+            "आईपीसी|भा\\.दं\\.सं\\.?|भारतीय\\s+दंड\\s+संहिता|बीएनएसएस|बीएनएस|भारतीय\\s+न्याय\\s+संहिता|" +
+            "सीआरपीसी|दं\\.प्र\\.सं\\.?|दंड\\s+प्रक्रिया\\s+संहिता|भारतीय\\s+नागरिक\\s+सुरक्षा\\s+संहिता)"
 
     private val SECTION_LABEL_PATTERN = "(?:sections?|secs?\\.?|u/s|धारा)"
-    private val SECTION_NUM_PATTERN = "(\\d+[A-Za-z]?)"
+    private val SECTION_NUM_PATTERN = "(\\d+(?:-?[A-Za-z])?)"
 
-    // Matches: "IPC 302", "IPC section 302", "IPC sec. 302", "IPC की धारा 302", "धारा 302 आईपीसी"
+    // Matches: "IPC 302", "IPC section 302", "IPC sec. 302", "IPC की धारा 302", "Section 302 of the IPC"
     private val CODE_BEFORE_SECTION_REGEX = Regex(
-        "\\b($CODE_KEYWORD_PATTERN)(?:\\s+(?:की|के|of|under))?(?:\\s+$SECTION_LABEL_PATTERN)?\\s+$SECTION_NUM_PATTERN\\b",
+        "\\b($CODE_KEYWORD_PATTERN)(?:\\s+(?:की|के|of(?:\\s+the)?|under(?:\\s+the)?))?(?:\\s+$SECTION_LABEL_PATTERN)?\\s+$SECTION_NUM_PATTERN\\b",
         RegexOption.IGNORE_CASE,
     )
 
-    // Matches: "302 IPC", "section 302 IPC", "sec. 302 of IPC", "धारा 302 आईपीसी", "धारा 302 बीएनएस"
+    // Matches: "302 IPC", "section 302 IPC", "sec. 302 of the IPC", "धारा 302 आईपीसी", "धारा 302 बीएनएस"
     private val SECTION_BEFORE_CODE_REGEX = Regex(
-        "(?:\\b$SECTION_LABEL_PATTERN\\s+)?$SECTION_NUM_PATTERN(?:\\s+(?:of|under|की|के))?\\s+($CODE_KEYWORD_PATTERN)\\b",
+        "(?:\\b$SECTION_LABEL_PATTERN\\s+)?$SECTION_NUM_PATTERN(?:\\s+(?:of(?:\\s+the)?|under(?:\\s+the)?|की|के))?\\s+($CODE_KEYWORD_PATTERN)\\b",
         RegexOption.IGNORE_CASE,
     )
 
     // Matches Devanagari code tokens reliably without \b issues on non-ASCII word boundaries
     private val DEVANAGARI_CODE_WITH_NUM_REGEX = Regex(
-        "(?:(आईपीसी|भा\\.दं\\.सं\\.?|बीएनएस|सीआरपीसी|दं\\.प्र\\.सं\\.?|बीएनएसएस)(?:\\s+(?:की|के))?(?:\\s+धारा)?\\s+(\\d+[A-Za-z]?))|" +
-            "(?:(?:धारा\\s+)?(\\d+[A-Za-z]?)(?:\\s+(?:की|के))?\\s+(आईपीसी|भा\\.दं\\.सं\\.?|बीएनएस|सीआरपीसी|दं\\.प्र\\.सं\\.?|बीएनएसएस))",
+        "(?:(?<!\\p{L})(आईपीसी|भा\\.दं\\.सं\\.?|भारतीय\\s+दंड\\s+संहिता|बीएनएसएस|बीएनएस|भारतीय\\s+न्याय\\s+संहिता|सीआरपीसी|दं\\.प्र\\.सं\\.?|दंड\\s+प्रक्रिया\\s+संहिता|भारतीय\\s+नागरिक\\s+सुरक्षा\\s+संहिता)(?:\\s+(?:की|के))?(?:\\s+धारा)?\\s+(\\d+(?:-?[A-Za-z])?)(?![\\p{L}\\p{N}]))|" +
+            "(?:(?:धारा\\s+)?(\\d+(?:-?[A-Za-z])?)(?:\\s+(?:की|के))?\\s+(आईपीसी|भा\\.दं\\.सं\\.?|भारतीय\\s+दंड\\s+संहिता|बीएनएसएस|बीएनएस|भारतीय\\s+न्याय\\s+संहिता|सीआरपीसी|दं\\.प्र\\.सं\\.?|दंड\\s+प्रक्रिया\\s+संहिता|भारतीय\\s+नागरिक\\s+सुरक्षा\\s+संहिता)(?!\\p{L}))",
         RegexOption.IGNORE_CASE,
     )
 
     private val ACT_IEA_REGEX = Regex("(?<!\\p{L})(?:iea|i\\.e\\.a\\.?|indian\\s+evidence\\s+act|evidence\\s+act|भारतीय\\s+साक्ष्य\\s+अधिनियम)(?!\\p{L})", RegexOption.IGNORE_CASE)
-    private val ACT_BSA_REGEX = Regex("(?<!\\p{L})(?:bsa|b\\.s\\.a\\.?|bharatiya\\s+sakshya\\s+adhiniyam|बीएसए|भारतीय\\s+साक्ष्य\\s+अधिनियम्)(?!\\p{L})", RegexOption.IGNORE_CASE)
+    private val ACT_BSA_REGEX = Regex("(?<!\\p{L})(?:bsa|b\\.s\\.a\\.?|bharatiya\\s+sakshya\\s+adhiniyam|बीएसए|भारतीय\\s+साक्ष्य\\s+अधिनियम)(?!\\p{L})", RegexOption.IGNORE_CASE)
 
     fun expand(rawQuery: String): ExpansionResult {
         val trimmed = rawQuery.trim()
@@ -348,12 +348,12 @@ object LegalQueryExpander {
     }
 
     private fun matchesTermTrigger(lowerQuery: String, trigger: String): Boolean {
-        val pattern = Regex("(?<!\\p{L})${Regex.escape(trigger.lowercase())}(?!\\p{L})")
+        val pattern = Regex("(?<![\\p{L}\\p{N}])${Regex.escape(trigger.lowercase(java.util.Locale.ROOT))}(?![\\p{L}\\p{N}])")
         return pattern.containsMatchIn(lowerQuery)
     }
 
     private fun isAlreadyExactQueryToken(lowerQuery: String, candidate: String): Boolean {
-        val pattern = Regex("(?<!\\p{L})${Regex.escape(candidate.lowercase())}(?!\\p{L})")
+        val pattern = Regex("(?<![\\p{L}\\p{N}])${Regex.escape(candidate.lowercase(java.util.Locale.ROOT))}(?![\\p{L}\\p{N}])")
         return pattern.containsMatchIn(lowerQuery)
     }
 }

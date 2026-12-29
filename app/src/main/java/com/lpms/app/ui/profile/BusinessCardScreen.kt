@@ -104,11 +104,26 @@ fun BusinessCardScreen(
         pageCount = { templates.size },
     )
     val swatchListState = rememberLazyListState()
+    var hasSyncedInitialTemplate by remember { mutableStateOf(false) }
+
+    LaunchedEffect(savedProfile) {
+        val loaded = savedProfile ?: return@LaunchedEffect
+        if (!hasSyncedInitialTemplate) {
+            val targetIndex = templates.indexOf(loaded.template).coerceAtLeast(0)
+            if (pagerState.currentPage != targetIndex) {
+                pagerState.scrollToPage(targetIndex)
+            }
+            swatchListState.scrollToItem(targetIndex)
+            hasSyncedInitialTemplate = true
+        }
+    }
 
     // Save selected template automatically as the user swipes through templates
-    LaunchedEffect(pagerState.settledPage) {
+    LaunchedEffect(pagerState.settledPage, hasSyncedInitialTemplate) {
+        if (!hasSyncedInitialTemplate) return@LaunchedEffect
+        val loaded = savedProfile ?: return@LaunchedEffect
         val currentTemplate = templates.getOrNull(pagerState.settledPage) ?: return@LaunchedEffect
-        if (currentTemplate != displayProfile.template) {
+        if (currentTemplate != loaded.template) {
             profileViewModel.selectTemplate(currentTemplate)
         }
         swatchListState.animateScrollToItem(pagerState.settledPage)

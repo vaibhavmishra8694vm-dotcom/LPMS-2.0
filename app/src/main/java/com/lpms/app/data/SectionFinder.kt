@@ -22,19 +22,19 @@ object SectionFinder {
         pattern = buildString {
             append("(?:")
             // Order 39 Rule 1 / Order VII Rule 11 / Order 39 Rules 1 and 2
-            append("\\bOrders?\\s+[IVXLCDM\\d]+[A-Za-z]?(?:\\s*,?\\s*Rules?\\s+\\d+[A-Za-z]?(?:\\s*(?:to|-|&|and)\\s*\\d+[A-Za-z]?)?)?")
+            append("\\bOrders?\\s+(?:\\d+[A-Za-z]?|(?:X{0,3}(?:IX|IV|V?I{0,3})|XL|L))\\b(?:\\s*,?\\s*Rules?\\s+\\d+[A-Za-z]?(?:\\([A-Za-z0-9]+\\))*(?:\\s*(?:to|-|&|and)\\s*\\d+[A-Za-z]?)?)?")
             append("|")
-            // Section 302 / Sec. 103 / Sec 482 / u/s 138(1)
-            append("\\b(?:Sections?|Secs?\\.|Sec|u/s)\\s*\\d+[A-Za-z]?(?:\\(\\d+[A-Za-z]?\\))?(?:\\s*(?:read with|r/w|&|and)\\s*\\d+[A-Za-z]?)?")
+            // Section 302 / Sec. 498-A / s. 302 / u/s 138(1)(a)
+            append("\\b(?:Sections?|Secs?\\.|Sec|u/s|s\\.)\\s*\\d+(?:-?[A-Za-z])?(?:\\([A-Za-z0-9]+\\))*(?:\\s*(?:read with|r/w|&|and)\\s*\\d+(?:-?[A-Za-z])?)?")
             append("|")
-            // Article 226 / Art. 21
-            append("\\b(?:Articles?|Arts?\\.|Art)\\s+\\d+[A-Za-z]?(?:\\(\\d+[A-Za-z]?\\))?")
+            // Article 226 / Art. 19(1)(a) / Art. 300-A
+            append("\\b(?:Articles?|Arts?\\.|Art)\\s+\\d+(?:-?[A-Za-z])?(?:\\([A-Za-z0-9]+\\))*")
             append("|")
-            // Standalone Rule 12
-            append("\\bRules?\\s+\\d+[A-Za-z]?(?:\\(\\d+[A-Za-z]?\\))?")
+            // Standalone Rule 12(1)(a)
+            append("\\bRules?\\s+\\d+(?:-?[A-Za-z])?(?:\\([A-Za-z0-9]+\\))*")
             append("|")
-            // Hindi Devanagari: धारा 103, धारा ३०२, उपधारा 2, अनुच्छेद 21
-            append("(?:धाराएँ|धाराएं|उपधारा|धारा|अनुच्छेद)\\s*[०-९\\d]+[A-Za-zअ-ह]?(?:\\([०-९\\d]+\\))?")
+            // Hindi Devanagari: धारा 103, धारा 302बी, उपधारा 2, अनुच्छेद 21
+            append("(?<!\\p{L})(?:धाराएँ|धाराएं|उपधारा|धारा|अनुच्छेद)\\s*[०-९\\d]+(?:-?(?:[A-Za-z]|[\\u0905-\\u0939][\\u093E-\\u094C\\u094D\\u0901-\\u0903\\u093C]*))?(?:\\([०-९\\dA-Za-z]+\\))*")
             append(")")
         },
         options = setOf(RegexOption.IGNORE_CASE),

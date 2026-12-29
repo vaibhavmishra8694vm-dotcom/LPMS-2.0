@@ -102,13 +102,17 @@ class PaymentQrRepository(
                 scaled.compress(Bitmap.CompressFormat.PNG, 100, out)
             }
             if (scaled != bitmap) scaled.recycle()
-            if (target.exists()) target.delete()
             if (!tmpFile.renameTo(target)) {
                 tmpFile.copyTo(target, overwrite = true)
                 tmpFile.delete()
             }
             target.absolutePath
         }.getOrNull()
+    }
+
+    suspend fun clearAll() = withContext(Dispatchers.IO) {
+        runCatching { if (qrFile.exists()) qrFile.delete() }
+        dataStore.edit { it.clear() }
     }
 
     suspend fun onUploadedQrSaved(defaultPayeeName: String = "") {

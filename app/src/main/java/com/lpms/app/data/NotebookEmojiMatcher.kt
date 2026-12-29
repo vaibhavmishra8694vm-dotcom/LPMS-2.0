@@ -45,9 +45,9 @@ object NotebookEmojiMatcher {
         // Property / land / rent
         EmojiRule(
             emoji = "\uD83C\uDFE0", // 🏠
-            exactWords = listOf("rera", "tpa"),
+            exactWords = listOf("rera", "tpa", "rent", "land"),
             substrings = listOf(
-                "property", "land", "rent", "tenant", "landlord", "lease", "real estate",
+                "property", "tenant", "landlord", "lease", "real estate",
                 "eviction", "mutation", "registry", "partition", "mortgage", "possession",
                 "flat", "house", "building", "revenue",
                 "संपत्ति", "भूमि", "जमीन", "किराया", "मकान", "बंटवारा", "कब्जा", "रजिस्ट्री",
@@ -56,9 +56,9 @@ object NotebookEmojiMatcher {
         // Contract / agreement / documents
         EmojiRule(
             emoji = "\uD83D\uDCC4", // 📄
-            exactWords = listOf("mou", "nda", "ica"),
+            exactWords = listOf("mou", "nda", "ica", "deed"),
             substrings = listOf(
-                "contract", "agreement", "deed", "arbitration", "tender", "drafting",
+                "contract", "agreement", "arbitration", "tender", "drafting",
                 "notice", "affidavit", "indemnity",
                 "अनुबंध", "समझौता", "करार", "दस्तावेज", "नोटिस", "शपथपत्र",
             ),
@@ -85,8 +85,9 @@ object NotebookEmojiMatcher {
         // Psychology / mental health
         EmojiRule(
             emoji = "\uD83E\uDDE0", // 🧠
+            exactWords = listOf("mind"),
             substrings = listOf(
-                "psychology", "psychological", "mental", "mind", "psychiatr",
+                "psychology", "psychological", "mental", "psychiatr",
                 "counselling", "counseling", "behaviour", "behavior", "cognitive",
                 "मनोविज्ञान", "मानसिक", "मस्तिष्क", "परामर्श",
             ),
@@ -104,21 +105,21 @@ object NotebookEmojiMatcher {
         // Money / tax / fees / finance
         EmojiRule(
             emoji = "\uD83D\uDCB0", // 💰
-            exactWords = listOf("tax", "gst", "ibc", "fee", "fees", "emi", "tds", "itr", "sebi", "rbi"),
+            exactWords = listOf("tax", "gst", "ibc", "fee", "fees", "emi", "tds", "itr", "sebi", "rbi", "कर", "धन"),
             substrings = listOf(
                 "money", "income tax", "customs", "excise", "bank", "banking", "finance",
                 "cheque", "check bounce", "loan", "debt", "recovery", "insolvency",
                 "bankruptcy", "compensation", "damages", "billing", "payment",
-                "धन", "कर", "टैक्स", "बैंक", "पैसा", "शुल्क", "कर्ज", "वसूली", "चेक", "वित्त",
+                "टैक्स", "बैंक", "पैसा", "शुल्क", "कर्ज", "वसूली", "चेक", "वित्त",
             ),
         ),
         // Environment / forest / green
         EmojiRule(
             emoji = "\uD83C\uDF3F", // 🌿
-            exactWords = listOf("ngt"),
+            exactWords = listOf("ngt", "वन", "जल"),
             substrings = listOf(
                 "environment", "pollution", "forest", "wildlife", "climate", "water",
-                "पर्यावरण", "प्रदूषण", "वन", "जल",
+                "पर्यावरण", "प्रदूषण",
             ),
         ),
         // Labour / corporate / employment
@@ -153,10 +154,11 @@ object NotebookEmojiMatcher {
     )
 
     fun matchEmoji(title: String): String {
-        val normalized = title.trim().lowercase()
+        com.lpms.app.rust.LpmsRustCore.matchNotebookEmojiOrNull(title)?.let { return it }
+        val normalized = title.trim().lowercase(java.util.Locale.ROOT)
         if (normalized.isEmpty()) return DEFAULT_EMOJI
 
-        val words = normalized.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }.toSet()
+        val words = normalized.split(Regex("[^\\p{L}\\p{M}\\p{N}]+")).filter { it.isNotEmpty() }.toSet()
 
         for (rule in rules) {
             if (rule.exactWords.any { it in words }) {

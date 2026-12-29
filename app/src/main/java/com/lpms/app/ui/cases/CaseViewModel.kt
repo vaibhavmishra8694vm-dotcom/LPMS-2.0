@@ -550,6 +550,8 @@ class CaseViewModel(
                             )
                         )
                         addedCount++
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
                     } catch (_: DocumentFileStore.FileTooLargeException) {
                         tooLargeCount++
                     } catch (_: Throwable) {

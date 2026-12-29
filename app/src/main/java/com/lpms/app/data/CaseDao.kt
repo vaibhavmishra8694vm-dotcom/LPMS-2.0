@@ -26,10 +26,9 @@ interface CaseDao {
 
     @Query(
         "SELECT cs.*, cl.name AS clientName, " +
-            "COALESCE(" +
-            "(SELECT MIN(h.date) FROM hearings h WHERE h.caseId = cs.id AND h.date >= :todayIso AND LOWER(TRIM(h.purpose)) NOT IN ('filed', 'disposed')), " +
-            "(SELECT MIN(h.date) FROM hearings h WHERE h.caseId = cs.id AND h.date > :todayIso)" +
-            ") AS nextHearingDate, " +
+            "CASE WHEN cs.status = 'Disposed' THEN NULL ELSE " +
+            "(SELECT MIN(h.date) FROM hearings h WHERE h.caseId = cs.id AND h.date >= :todayIso AND LOWER(TRIM(h.purpose)) NOT IN ('filed', 'disposed')) " +
+            "END AS nextHearingDate, " +
             "(SELECT h2.purpose FROM hearings h2 WHERE h2.caseId = cs.id AND TRIM(h2.purpose) != '' " +
             " ORDER BY h2.date DESC, h2.id DESC LIMIT 1) AS latestStage, " +
             "(SELECT COUNT(*) FROM case_documents d WHERE d.caseId = cs.id) AS documentCount, " +
@@ -43,10 +42,9 @@ interface CaseDao {
 
     @Query(
         "SELECT cs.*, cl.name AS clientName, " +
-            "COALESCE(" +
-            "(SELECT MIN(h.date) FROM hearings h WHERE h.caseId = cs.id AND h.date >= :todayIso AND LOWER(TRIM(h.purpose)) NOT IN ('filed', 'disposed')), " +
-            "(SELECT MIN(h.date) FROM hearings h WHERE h.caseId = cs.id AND h.date > :todayIso)" +
-            ") AS nextHearingDate, " +
+            "CASE WHEN cs.status = 'Disposed' THEN NULL ELSE " +
+            "(SELECT MIN(h.date) FROM hearings h WHERE h.caseId = cs.id AND h.date >= :todayIso AND LOWER(TRIM(h.purpose)) NOT IN ('filed', 'disposed')) " +
+            "END AS nextHearingDate, " +
             "(SELECT h2.purpose FROM hearings h2 WHERE h2.caseId = cs.id AND TRIM(h2.purpose) != '' " +
             " ORDER BY h2.date DESC, h2.id DESC LIMIT 1) AS latestStage, " +
             "(SELECT COUNT(*) FROM case_documents d WHERE d.caseId = cs.id) AS documentCount, " +

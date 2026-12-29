@@ -17,11 +17,12 @@ object QuestionSanitizer {
     // Matches common Indian and international mobile/landline phone formats while
     // avoiding slash-delimited case numbers or dates (e.g. 12345/2024 or 12/05/2024).
     private val PHONE_CANDIDATE_REGEX = Regex(
-        pattern = "(?<![\\w/])(?:\\+\\d{1,3}[\\s.-]?)?(?:\\(?\\d{2,5}\\)?[\\s.-]?)?\\d{3,5}[\\s.-]?\\d{3,6}(?![\\w/])",
+        pattern = "(?<![\\w/])(?:\\+[\\d०-९]{1,3}[ \\t\\u00A0.-]?)?(?:\\(?[\\d०-९]{2,5}\\)?[ \\t\\u00A0.-]?)[\\d०-९]{2,5}(?:[ \\t\\u00A0.-]?[\\d०-९]{2,6}){1,3}(?![\\w/])",
     )
 
     fun sanitize(text: String, enabled: Boolean = true): String {
         if (!enabled || text.isBlank()) return text
+        com.lpms.app.rust.LpmsRustCore.sanitizeQuestionOrNull(text, enabled)?.let { return it }
         val withoutEmails = EMAIL_REGEX.replace(text, EMAIL_PLACEHOLDER)
         return PHONE_CANDIDATE_REGEX.replace(withoutEmails) { match ->
             val raw = match.value

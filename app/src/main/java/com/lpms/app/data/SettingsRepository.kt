@@ -173,6 +173,10 @@ class SettingsRepository(
         dataStore.edit { it[Keys.APP_LOCK_ENABLED] = enabled }
     }
 
+    suspend fun clearAll() {
+        dataStore.edit { it.clear() }
+    }
+
     companion object {
         @Volatile
         private var instance: SettingsRepository? = null
