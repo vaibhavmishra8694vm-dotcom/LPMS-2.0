@@ -45,6 +45,22 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name="com.lpms.app.data.AutoBackupReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name="com.lpms.app.widget.TodayHearingsWidgetProvider"
+            android:exported="true"
+            android:label="Today's Hearings">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/today_hearings_widget_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

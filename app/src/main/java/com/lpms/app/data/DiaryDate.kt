@@ -110,6 +110,8 @@ object DiaryDate {
     }
 
     fun daysBetween(startIso: String, endIso: String): Int {
+        com.lpms.app.rust.LpmsRustCore.daysBetweenIsoOrNull(startIso, endIso)
+            ?.let { return it.toInt() }
         val startMillis = toUtcCalendar(startIso).timeInMillis
         val endMillis = toUtcCalendar(endIso).timeInMillis
         return ((endMillis - startMillis) / MILLIS_PER_DAY).toInt()
@@ -126,6 +128,8 @@ object DiaryDate {
 
     /** Formats e.g. "21/11/26" (dd/MM/yy) for diary table Previous Date / Next Date cells */
     fun formatTableDate(isoDate: String): String {
+        com.lpms.app.rust.LpmsRustCore.formatTableDateOrNull(isoDate)
+            ?.let { return it }
         val cal = toUtcCalendar(isoDate)
         val formatter = SimpleDateFormat("dd/MM/yy", Locale.ENGLISH).apply {
             timeZone = utcTimeZone

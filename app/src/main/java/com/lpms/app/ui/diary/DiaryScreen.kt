@@ -36,6 +36,8 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -62,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -78,12 +81,19 @@ import com.example.ui.theme.DiaryPageBg
 import com.example.ui.theme.LpmsNavy
 import com.example.ui.theme.PillShape
 import com.lpms.app.data.CaseDetailData
+import com.lpms.app.data.CauseListPdfExporter
 import com.lpms.app.data.DiaryDate
 import com.lpms.app.data.DiaryEntry
 import com.lpms.app.data.DiaryStartMode
+import com.lpms.app.data.LpmsDatabase
 import com.lpms.app.data.LpmsSettings
+import com.lpms.app.rust.LpmsRustCore
 import com.lpms.app.ui.cases.AddEditCaseSheet
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 private sealed interface DatePickerTarget {
     data object JumpCalendar : DatePickerTarget
@@ -272,6 +282,35 @@ fun DiaryScreen(
                                 tint = amberColors.content,
                             )
                         }
+
+                        val diaryContext = LocalContext.current
+                        IconButton(
+                            onClick = {
+                                flushBeforeFlip()
+                                coroutineScope.launch {
+                                    runCatching {
+                                        val db = LpmsDatabase.getInstance(diaryContext)
+                                        val raw = withContext(Dispatchers.IO) {
+                                            db.diaryDao().observeHearingsForDate(currentDate).first()
+                                        }
+                                        val prof = withContext(Dispatchers.IO) {
+                                            db.profileDao().getProfile()
+                                        }
+                                        val pdf = CauseListPdfExporter.exportCauseListPdf(diaryContext, currentDate, raw, prof)
+                                        CauseListPdfExporter.sharePdf(diaryContext, pdf, DiaryDate.formatFullDate(currentDate))
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("diary_cause_list_pdf_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PictureAsPdf,
+                                contentDescription = "Export Daily Cause List PDF",
+                                tint = amberColors.content,
+                            )
+                        }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background,
@@ -281,6 +320,51 @@ fun DiaryScreen(
                         actionIconContentColor = amberColors.content,
                     ),
                 )
+                val clashMessage = remember(currentEntries) {
+                    val tsv = buildString {
+                        currentEntries.forEach { e ->
+                            append(e.caseEntity.id).append('\t')
+                            append(e.caseEntity.caseNumber.replace('\t', ' ').replace('\n', ' ')).append('\t')
+                            append(e.caseEntity.court.replace('\t', ' ').replace('\n', ' ')).append('\t')
+                            append(e.hearing.purpose.replace('\t', ' ').replace('\n', ' ')).append('\t')
+                            append(e.caseEntity.displayParties.replace('\t', ' ').replace('\n', ' ')).append('\n')
+                        }
+                    }
+                    val raw = LpmsRustCore.detectClashesJsonOrNull(tsv).orEmpty()
+                    runCatching {
+                        val obj = JSONObject(raw)
+                        val sev = obj.optString("severity")
+                        if (sev == "HIGH" || sev == "MEDIUM") obj.optString("summary") else ""
+                    }.getOrDefault("")
+                }
+                if (clashMessage.isNotBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .testTag("diary_clash_warning_banner"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Warning,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = clashMessage,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                    }
+                }
                 HorizontalDivider(
                     thickness = 1.dp,
                     color = MaterialTheme.colorScheme.outline,

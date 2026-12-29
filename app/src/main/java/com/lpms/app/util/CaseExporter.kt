@@ -111,6 +111,8 @@ object CaseExporter {
     }
 
     fun buildSafePdfFileName(caseNumber: String, caseId: Long): String {
+        com.lpms.app.rust.LpmsRustCore.buildSafePdfFileNameOrNull(caseNumber, caseId)
+            ?.let { return it }
         val safeName = caseNumber
             .ifBlank { "case_$caseId" }
             .replace(Regex("[^A-Za-z0-9_-]"), "_")

@@ -188,12 +188,20 @@ fun CaseDetailScreen(
         )
     }
 
+    val taskCount by remember(db, caseId) { db.caseTaskDao().observeForCase(caseId) }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val openTasksCount = remember(taskCount) { taskCount.count { !it.done } }
+
     var showEditSheet by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showAddHearingDialog by remember { mutableStateOf(false) }
     var showNewDraftSheet by remember { mutableStateOf(false) }
     var showFeeLedgerDialog by remember { mutableStateOf(false) }
     var showWhatsAppDialog by remember { mutableStateOf(false) }
+    var showTasksWitnessesDialog by remember { mutableStateOf(false) }
+    var showCourtSlipDialog by remember { mutableStateOf(false) }
+    var showExhibitPickerDialog by remember { mutableStateOf(false) }
+    var exhibitTargetDoc by remember { mutableStateOf<com.lpms.app.data.CaseDocument?>(null) }
     var isBuildingPaperbook by remember { mutableStateOf(false) }
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 4 })
@@ -1084,6 +1092,70 @@ fun CaseDetailScreen(
                                     }
                                 }
 
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = { showTasksWitnessesDialog = true },
+                                        shape = PillShape,
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 42.dp)
+                                            .testTag("case_detail_tasks_button"),
+                                    ) {
+                                        Text(
+                                            text = if (openTasksCount > 0) "Tasks ($openTasksCount)" else "Tasks",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+
+                                    FilledTonalButton(
+                                        onClick = { showCourtSlipDialog = true },
+                                        shape = PillShape,
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 42.dp)
+                                            .testTag("case_detail_court_slip_button"),
+                                    ) {
+                                        Text(
+                                            text = "Court Slip",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+
+                                    FilledTonalButton(
+                                        onClick = {
+                                            if (current.documents.isEmpty()) {
+                                                coroutineScope.launch {
+                                                    snackbarHostState.showSnackbar("Add a document first to tag it as an Exhibit.")
+                                                }
+                                            } else {
+                                                showExhibitPickerDialog = true
+                                            }
+                                        },
+                                        shape = PillShape,
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 42.dp)
+                                            .testTag("case_detail_exhibit_button"),
+                                    ) {
+                                        Text(
+                                            text = "Exhibits",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+
                                 Button(
                                     onClick = {
                                         if (isBuildingPaperbook) return@Button
@@ -1423,6 +1495,75 @@ fun CaseDetailScreen(
             amountDue = feeSummary.balanceDue.takeIf { it > 0L }?.toString().orEmpty(),
             advocateName = profile?.formattedAdvocateName.orEmpty(),
             onDismiss = { showWhatsAppDialog = false },
+        )
+    }
+
+    if (showTasksWitnessesDialog && detail != null) {
+        val currentDetail = detail!!
+        CaseTasksWitnessesDialog(
+            caseId = currentDetail.caseEntity.id,
+            caseLabel = currentDetail.caseEntity.caseNumber.ifBlank { currentDetail.caseEntity.displayParties },
+            onDismiss = { showTasksWitnessesDialog = false },
+        )
+    }
+
+    if (showCourtSlipDialog && detail != null) {
+        val currentDetail = detail!!
+        CourtSlipDialog(
+            caseEntity = currentDetail.caseEntity,
+            hearingDateIso = currentDetail.nextHearing?.date,
+            profile = profile,
+            onDismiss = { showCourtSlipDialog = false },
+        )
+    }
+
+    if (showExhibitPickerDialog && detail != null) {
+        val docs = detail!!.documents
+        AlertDialog(
+            onDismissRequest = { showExhibitPickerDialog = false },
+            shape = CardCornerShape,
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Select Document to Tag") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    docs.forEach { doc ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showExhibitPickerDialog = false
+                                    exhibitTargetDoc = doc
+                                }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(doc.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(
+                                    if (doc.exhibitMark.isNotBlank()) "${doc.docType} · [${doc.exhibitMark}]" else doc.docType,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showExhibitPickerDialog = false }) {
+                    Text(stringResource(R.string.diary_cancel))
+                }
+            },
+        )
+    }
+
+    exhibitTargetDoc?.let { target ->
+        val marks = detail?.documents?.map { it.exhibitMark }?.filter { it.isNotBlank() }.orEmpty()
+        ExhibitTagDialog(
+            document = target,
+            existingMarks = marks,
+            onDismiss = { exhibitTargetDoc = null },
         )
     }
 }

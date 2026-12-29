@@ -82,7 +82,9 @@ object PaperbookBuilder {
         validDocs.forEachIndexed { i, doc ->
             val pages = docPageCounts[i]
             if (pages > 0) {
-                indexEntries.add(IndexEntry(serial++, doc.title.ifBlank { "Document" }, doc.docType, cursorPage))
+                val baseTitle = doc.title.ifBlank { "Document" }
+                val titled = if (doc.exhibitMark.isNotBlank()) "[${doc.exhibitMark}] $baseTitle" else baseTitle
+                indexEntries.add(IndexEntry(serial++, titled, doc.docType, cursorPage))
                 cursorPage += pages
             }
         }

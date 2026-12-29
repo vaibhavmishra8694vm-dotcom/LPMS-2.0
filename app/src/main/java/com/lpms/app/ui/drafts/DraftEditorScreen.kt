@@ -903,6 +903,8 @@ private fun ToolbarChipButton(
 }
 
 private fun computeNextParagraphNumber(text: String): Int {
+    com.lpms.app.rust.LpmsRustCore.computeNextParagraphNumberOrNull(text)
+        ?.let { return it }
     val regex = Regex("^\\s*(\\d+)\\.\\s+", RegexOption.MULTILINE)
     val maxNum = regex.findAll(text).mapNotNull { it.groupValues.getOrNull(1)?.toIntOrNull() }.maxOrNull() ?: 0
     return maxNum + 1

@@ -187,6 +187,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
             try {
                 val settings = SettingsRepository.getInstance(context).settingsFlow.first()
                 HearingReminderScheduler.syncSchedules(context, settings)
+                AutoBackupScheduler.syncSchedule(context)
             } finally {
                 pendingResult.finish()
             }
