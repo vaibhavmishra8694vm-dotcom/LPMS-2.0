@@ -6,11 +6,16 @@
 
 pub mod chunker;
 pub mod citation_finder;
+pub mod cnr_parser;
+pub mod conflict_check;
 pub mod diary_date;
 pub mod emoji_matcher;
+pub mod encrypted_backup;
 pub mod jni_bridge;
 pub mod key_facts;
+pub mod law_converter;
 pub mod legal_query;
+pub mod limitation;
 pub mod model_catalog;
 pub mod placeholder;
 pub mod sanitizer;
@@ -19,6 +24,7 @@ pub mod section_finder;
 pub mod text_quality;
 pub mod timeline;
 pub mod vcard;
+pub mod whatsapp_templates;
 
 /// Crate version exposed to Kotlin/Android callers.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

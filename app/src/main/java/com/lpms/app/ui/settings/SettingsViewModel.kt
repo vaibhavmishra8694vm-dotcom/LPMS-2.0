@@ -141,16 +141,40 @@ class SettingsViewModel(
         viewModelScope.launch { repository.setShowDisposedInSearch(show) }
     }
 
-    fun setHearingRemindersEnabled(enabled: Boolean) {
-        viewModelScope.launch { repository.setHearingRemindersEnabled(enabled) }
+    fun setHearingRemindersEnabled(enabled: Boolean, context: Context? = null) {
+        viewModelScope.launch {
+            repository.setHearingRemindersEnabled(enabled)
+            if (context != null) {
+                HearingReminderScheduler.syncSchedules(
+                    context.applicationContext,
+                    settings.value.copy(hearingRemindersEnabled = enabled),
+                )
+            }
+        }
     }
 
-    fun setReminderDayBefore(enabled: Boolean) {
-        viewModelScope.launch { repository.setReminderDayBefore(enabled) }
+    fun setReminderDayBefore(enabled: Boolean, context: Context? = null) {
+        viewModelScope.launch {
+            repository.setReminderDayBefore(enabled)
+            if (context != null) {
+                HearingReminderScheduler.syncSchedules(
+                    context.applicationContext,
+                    settings.value.copy(reminderDayBefore = enabled),
+                )
+            }
+        }
     }
 
-    fun setReminderMorningOf(enabled: Boolean) {
-        viewModelScope.launch { repository.setReminderMorningOf(enabled) }
+    fun setReminderMorningOf(enabled: Boolean, context: Context? = null) {
+        viewModelScope.launch {
+            repository.setReminderMorningOf(enabled)
+            if (context != null) {
+                HearingReminderScheduler.syncSchedules(
+                    context.applicationContext,
+                    settings.value.copy(reminderMorningOf = enabled),
+                )
+            }
+        }
     }
 
     fun setAppLockEnabled(enabled: Boolean) {
@@ -384,6 +408,47 @@ class SettingsViewModel(
             }
             onResult(result)
         }
+    }
+
+    fun exportFullZipBackup(
+        context: Context,
+        passphrase: String,
+        onResult: (Result<String>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val result = runCatching {
+                val file = ZipBackupManager.exportFullBackup(context, passphrase)
+                ZipBackupManager.shareBackupFile(context, file)
+                file.name
+            }
+            onResult(result)
+        }
+    }
+
+    fun importFullZipBackup(
+        context: Context,
+        uri: Uri,
+        passphrase: String,
+        onResult: (Result<BackupSummary>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val result = runCatching {
+                ZipBackupManager.importFullBackup(context, uri, passphrase)
+            }
+            onResult(result)
+        }
+    }
+
+    suspend fun isEncryptedBackupUri(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val header = ByteArray(16)
+            val count = context.contentResolver.openInputStream(uri)?.use { it.read(header) } ?: 0
+            if (count >= 8) {
+                LpmsRustCore.isEncryptedBackup(header.copyOf(count))
+            } else {
+                false
+            }
+        }.getOrDefault(false)
     }
 
     fun clearAllData(

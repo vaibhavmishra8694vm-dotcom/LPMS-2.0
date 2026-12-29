@@ -32,13 +32,16 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CurrencyRupee
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Sync
@@ -97,8 +100,13 @@ import com.example.ui.theme.CardCornerShape
 import com.example.ui.theme.PillShape
 import com.lpms.app.data.CaseNotebookStatus
 import com.lpms.app.data.DiaryDate
+import com.lpms.app.data.FeeEntryKind
+import com.lpms.app.data.FeeSummary
 import com.lpms.app.data.HearingEntity
+import com.lpms.app.data.LpmsDatabase
 import com.lpms.app.data.OcrStage
+import com.lpms.app.data.PaperbookBuilder
+import com.lpms.app.ui.components.WhatsAppUpdateDialog
 import com.lpms.app.ui.components.lpmsTonalTextFieldColors
 import com.lpms.app.ui.diary.DiaryCalendarDialog
 import com.lpms.app.ui.drafts.DraftViewModel
@@ -167,10 +175,26 @@ fun CaseDetailScreen(
         }
     }
 
+    val db = remember(context) { LpmsDatabase.getInstance(context) }
+    val profile by remember(db) { db.profileDao().observeProfile() }
+        .collectAsStateWithLifecycle(initialValue = null)
+    val feeEntries by remember(db, caseId) { db.feeDao().observeForCase(caseId) }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val feeSummary = remember(feeEntries) {
+        FeeSummary(
+            agreedTotal = feeEntries.filter { it.kind == FeeEntryKind.AGREED_FEE }.sumOf { it.amountRupees },
+            receivedTotal = feeEntries.filter { it.kind == FeeEntryKind.PAYMENT }.sumOf { it.amountRupees },
+            expensesTotal = feeEntries.filter { it.kind == FeeEntryKind.EXPENSE }.sumOf { it.amountRupees },
+        )
+    }
+
     var showEditSheet by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showAddHearingDialog by remember { mutableStateOf(false) }
     var showNewDraftSheet by remember { mutableStateOf(false) }
+    var showFeeLedgerDialog by remember { mutableStateOf(false) }
+    var showWhatsAppDialog by remember { mutableStateOf(false) }
+    var isBuildingPaperbook by remember { mutableStateOf(false) }
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 4 })
 
@@ -938,6 +962,191 @@ fun CaseDetailScreen(
                             }
                         }
                     }
+
+                    // Case Tools: Fee Ledger, WhatsApp Update, Court Paperbook PDF
+                    item(key = "case_tools_card") {
+                        Card(
+                            shape = CardCornerShape,
+                            colors = CardDefaults.cardColors(containerColor = moduleColors.tonalCardBg),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("case_detail_tools_card"),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "Practice Tools",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    if (feeSummary.agreedTotal > 0L || feeSummary.expensesTotal > 0L || feeSummary.receivedTotal > 0L) {
+                                        Surface(
+                                            shape = PillShape,
+                                            color = if (feeSummary.balanceDue > 0L) {
+                                                destructiveColors.container
+                                            } else {
+                                                activeStatus.container
+                                            },
+                                        ) {
+                                            Text(
+                                                text = if (feeSummary.balanceDue > 0L) {
+                                                    "Due ₹${feeSummary.balanceDue}"
+                                                } else {
+                                                    "Fees Settled"
+                                                },
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = if (feeSummary.balanceDue > 0L) {
+                                                    destructiveColors.content
+                                                } else {
+                                                    activeStatus.content
+                                                },
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = { showFeeLedgerDialog = true },
+                                        shape = PillShape,
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = tealColors.container,
+                                            contentColor = tealColors.content,
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 46.dp)
+                                            .testTag("case_detail_fee_ledger_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CurrencyRupee,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "Fee Ledger",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+
+                                    FilledTonalButton(
+                                        onClick = {
+                                            val hasPhone = !client?.phone.isNullOrBlank() || !client?.alternatePhone.isNullOrBlank()
+                                            if (hasPhone) {
+                                                showWhatsAppDialog = true
+                                            } else {
+                                                coroutineScope.launch {
+                                                    snackbarHostState.showSnackbar("Add a client phone number to send WhatsApp updates.")
+                                                }
+                                            }
+                                        },
+                                        shape = PillShape,
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = activeStatus.container,
+                                            contentColor = activeStatus.content,
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 46.dp)
+                                            .testTag("case_detail_whatsapp_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Chat,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "WhatsApp",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+
+                                Button(
+                                    onClick = {
+                                        if (isBuildingPaperbook) return@Button
+                                        isBuildingPaperbook = true
+                                        coroutineScope.launch {
+                                            val res = runCatching {
+                                                val pinnedNotes = current.notes.filter { it.pinned }
+                                                val pdfFile = PaperbookBuilder.buildPaperbookPdf(
+                                                    context = context,
+                                                    caseEntity = c,
+                                                    documents = current.documents,
+                                                    pinnedNotes = pinnedNotes,
+                                                    profile = profile,
+                                                )
+                                                PaperbookBuilder.sharePaperbook(
+                                                    context = context,
+                                                    pdfFile = pdfFile,
+                                                    title = c.caseNumber.ifBlank { c.displayParties },
+                                                )
+                                            }
+                                            isBuildingPaperbook = false
+                                            res.onFailure { err ->
+                                                snackbarHostState.showSnackbar(
+                                                    err.message ?: "Failed to build court paperbook PDF.",
+                                                )
+                                            }
+                                        }
+                                    },
+                                    enabled = !isBuildingPaperbook,
+                                    shape = PillShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = tealColors.content,
+                                        contentColor = tealColors.onAccent,
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 46.dp)
+                                        .testTag("case_detail_paperbook_button"),
+                                ) {
+                                    if (isBuildingPaperbook) {
+                                        CircularProgressIndicator(
+                                            strokeWidth = 2.dp,
+                                            color = tealColors.onAccent,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text("Building Paperbook…")
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MenuBook,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(17.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Build Court Paperbook PDF",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     }
 
                     1 -> LazyColumn(
@@ -1182,6 +1391,40 @@ fun CaseDetailScreen(
             onDismiss = { showNewDraftSheet = false },
         )
     }
+
+    if (showFeeLedgerDialog && detail != null) {
+        val currentDetail = detail!!
+        FeeLedgerDialog(
+            caseEntity = currentDetail.caseEntity,
+            client = currentDetail.client,
+            profile = profile,
+            onDismiss = { showFeeLedgerDialog = false },
+        )
+    }
+
+    if (showWhatsAppDialog && detail != null) {
+        val currentDetail = detail!!
+        val cl = currentDetail.client
+        val hasPrimaryPhone = !cl?.phone.isNullOrBlank()
+        val targetPhone = if (hasPrimaryPhone) cl?.phone.orEmpty() else cl?.alternatePhone.orEmpty()
+        val dialCode = if (hasPrimaryPhone) cl?.phoneCountryCode ?: "+91" else cl?.alternatePhoneCountryCode ?: "+91"
+        val hearingDateText = currentDetail.nextHearing?.date?.let { DiaryDate.formatFullDate(it) }
+            ?: "TBD"
+        WhatsAppUpdateDialog(
+            clientName = cl?.name ?: currentDetail.caseEntity.petitioner.ifBlank { "Sir/Madam" },
+            phone = targetPhone,
+            countryCode = dialCode,
+            caseNumber = currentDetail.caseEntity.caseNumber.ifBlank { currentDetail.caseEntity.displayParties },
+            court = currentDetail.caseEntity.court,
+            hearingDate = hearingDateText,
+            stage = currentDetail.caseEntity.currentStage.ifBlank {
+                currentDetail.nextHearing?.purpose.orEmpty()
+            },
+            amountDue = feeSummary.balanceDue.takeIf { it > 0L }?.toString().orEmpty(),
+            advocateName = profile?.formattedAdvocateName.orEmpty(),
+            onDismiss = { showWhatsAppDialog = false },
+        )
+    }
 }
 
 @Composable
@@ -1404,6 +1647,15 @@ private fun AddHearingDialog(
                     label = { Text(stringResource(R.string.case_hearing_proceedings_label)) },
                     minLines = 2,
                     maxLines = 4,
+                    trailingIcon = {
+                        com.lpms.app.ui.components.VoiceDictationButton(
+                            onTextRecognized = { spoken ->
+                                proceedings = if (proceedings.isBlank()) spoken else "${proceedings.trimEnd()} $spoken"
+                            },
+                            prompt = "Dictate hearing proceedings…",
+                            tint = tealColors.content,
+                        )
+                    },
                     shape = RoundedCornerShape(16.dp),
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth(),

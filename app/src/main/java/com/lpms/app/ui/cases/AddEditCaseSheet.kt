@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -40,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -61,10 +64,16 @@ import com.lpms.app.data.CaseStatus
 import com.lpms.app.data.CaseType
 import com.lpms.app.data.ClientEntity
 import com.lpms.app.data.DiaryDate
+import com.lpms.app.data.LpmsDatabase
 import com.lpms.app.data.OurSide
+import com.lpms.app.rust.LpmsRustCore
 import com.lpms.app.ui.clients.AddEditClientSheet
 import com.lpms.app.ui.components.lpmsTonalTextFieldColors
 import com.lpms.app.ui.diary.DiaryCalendarDialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
 
 private enum class CaseDateField {
     FILING,
@@ -145,6 +154,59 @@ fun AddEditCaseSheet(
 
     val selectedClientName = clients.firstOrNull { it.id == selectedClientId }?.name
         ?: stringResource(R.string.case_no_client)
+
+    val context = LocalContext.current
+    var conflictWarnings by remember(editingCase?.id) { mutableStateOf<List<String>>(emptyList()) }
+    val oppositeParty = if (ourSide == OurSide.PETITIONER) respondent else petitioner
+    LaunchedEffect(oppositeParty, editingCase?.id) {
+        val query = oppositeParty.trim()
+        if (query.length < 3) {
+            conflictWarnings = emptyList()
+            return@LaunchedEffect
+        }
+        delay(350L)
+        val found = withContext(Dispatchers.IO) {
+            runCatching {
+                val db = LpmsDatabase.getInstance(context)
+                val sb = StringBuilder()
+                db.clientDao().getAllClientsOnce().forEach { cl ->
+                    if (cl.id != selectedClientId) {
+                        sb.append("CLIENT\t").append(cl.id).append('\t')
+                            .append(cl.name.replace('\t', ' ').replace('\n', ' ')).append('\t')
+                            .append(cl.phone).append('\t')
+                            .append("Existing Client").append('\n')
+                    }
+                }
+                db.caseDao().getAllCasesOnce().forEach { cs ->
+                    if (cs.id == editingCase?.id) return@forEach
+                    val label = cs.caseNumber.ifBlank { "Case #${cs.id}" }
+                    if (cs.petitioner.isNotBlank()) {
+                        sb.append("CASE\t").append(cs.id).append('\t')
+                            .append(cs.petitioner.replace('\t', ' ').replace('\n', ' ')).append("\t\t")
+                            .append("Petitioner in $label").append('\n')
+                    }
+                    if (cs.respondent.isNotBlank()) {
+                        sb.append("CASE\t").append(cs.id).append('\t')
+                            .append(cs.respondent.replace('\t', ' ').replace('\n', ' ')).append("\t\t")
+                            .append("Respondent in $label").append('\n')
+                    }
+                }
+                val raw = LpmsRustCore.checkConflictsJsonOrNull(query, "", sb.toString()).orEmpty()
+                if (raw.isBlank()) return@runCatching emptyList()
+                val arr = JSONArray(raw)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val sev = o.optString("severity")
+                        if (sev == "HIGH" || sev == "MEDIUM") {
+                            add("${o.optString("displayName")} — ${o.optString("contextLabel")} (${o.optString("reason")})")
+                        }
+                    }
+                }.take(3)
+            }.getOrDefault(emptyList())
+        }
+        conflictWarnings = found
+    }
 
     val fieldShape = RoundedCornerShape(16.dp)
 
@@ -398,6 +460,44 @@ fun AddEditCaseSheet(
                     .fillMaxWidth()
                     .testTag("case_sheet_respondent"),
             )
+
+            if (conflictWarnings.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    shape = fieldShape,
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("case_sheet_conflict_warning"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Possible Conflict of Interest",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                            conflictWarnings.forEach { msg ->
+                                Text(
+                                    text = "• $msg",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
 

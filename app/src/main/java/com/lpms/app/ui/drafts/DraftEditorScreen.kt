@@ -93,6 +93,7 @@ import com.example.ui.theme.PillShape
 import com.lpms.app.data.DiaryDate
 import com.lpms.app.data.DraftPdfExporter
 import com.lpms.app.data.PlaceholderFiller
+import com.lpms.app.ui.components.VoiceDictationButton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -488,6 +489,28 @@ fun DraftEditorScreen(
                                 contentDescription = stringResource(R.string.cd_draft_redo),
                             )
                         }
+
+                        VoiceDictationButton(
+                            onTextRecognized = { spoken ->
+                                val prefix = if (bodyValue.text.isNotBlank() &&
+                                    !bodyValue.text.substring(0, bodyValue.selection.min.coerceIn(0, bodyValue.text.length)).endsWith(" ") &&
+                                    !bodyValue.text.substring(0, bodyValue.selection.min.coerceIn(0, bodyValue.text.length)).endsWith("\n")
+                                ) {
+                                    " "
+                                } else {
+                                    ""
+                                }
+                                insertAtCursor(prefix + spoken)
+                            },
+                            prompt = "Dictate draft text (English / Hindi)…",
+                            tint = emerald.content,
+                            onUnavailable = {
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar("Voice dictation is not available on this device.")
+                                }
+                            },
+                            modifier = Modifier.testTag("draft_toolbar_voice_dictation"),
+                        )
 
                         // Insert menu
                         Box {

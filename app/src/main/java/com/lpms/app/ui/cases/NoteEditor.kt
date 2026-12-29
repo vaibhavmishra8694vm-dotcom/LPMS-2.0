@@ -166,6 +166,12 @@ fun NoteEditor(
                         }
                     },
                     actions = {
+                        com.lpms.app.ui.components.VoiceDictationButton(
+                            onTextRecognized = { spoken ->
+                                text = if (text.isBlank()) spoken else "${text.trimEnd()}\n$spoken"
+                            },
+                            tint = tealColors.content,
+                        )
                         IconButton(
                             onClick = { pinned = !pinned },
                             modifier = Modifier

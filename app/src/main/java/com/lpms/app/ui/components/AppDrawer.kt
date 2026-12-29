@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
@@ -50,6 +51,7 @@ fun AppDrawer(
     profile: AdvocateProfileEntity? = null,
     onProfileClick: () -> Unit,
     onSettingsClick: () -> Unit,
+    onLegalToolsClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val photoImage = remember(profile?.photoPath) {
@@ -199,6 +201,33 @@ fun AppDrawer(
             modifier = Modifier
                 .padding(NavigationDrawerItemDefaults.ItemPadding)
                 .testTag("drawer_item_settings"),
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        val isToolsSelected = currentScreen == Screen.LegalTools
+        NavigationDrawerItem(
+            label = {
+                Text(
+                    text = "Legal Tools",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (isToolsSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                )
+            },
+            selected = isToolsSelected,
+            onClick = onLegalToolsClick,
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.Gavel,
+                    contentDescription = "Legal Tools",
+                )
+            },
+            shape = PillShape,
+            colors = itemColors,
+            modifier = Modifier
+                .padding(NavigationDrawerItemDefaults.ItemPadding)
+                .testTag("drawer_item_legal_tools"),
         )
 
         Spacer(modifier = Modifier.weight(1f))

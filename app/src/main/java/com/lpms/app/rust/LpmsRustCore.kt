@@ -72,6 +72,58 @@ object LpmsRustCore {
     @JvmStatic
     external fun nativeFormatTokenLimit(limit: Long): String
 
+    @JvmStatic
+    external fun nativeLimitationPresetsJson(): String
+
+    @JvmStatic
+    external fun nativeCalculateLimitationJson(
+        presetId: String,
+        startIso: String,
+        todayIso: String,
+        excludedDays: Long,
+        fallbackYear: Int,
+    ): String
+
+    @JvmStatic
+    external fun nativeSearchLawMappingsJson(query: String, familyFilter: String): String
+
+    @JvmStatic
+    external fun nativeParseCourtOrderJson(rawText: String): String
+
+    @JvmStatic
+    external fun nativeCheckConflictsJson(
+        queryName: String,
+        queryPhone: String,
+        candidatesTsv: String,
+    ): String
+
+    @JvmStatic
+    external fun nativeBuildWhatsAppMessage(
+        templateId: String,
+        lang: String,
+        clientName: String,
+        caseNumber: String,
+        court: String,
+        hearingDate: String,
+        stage: String,
+        amountDue: String,
+        advocateName: String,
+    ): String
+
+    @JvmStatic
+    external fun nativeEncryptBackup(
+        plaintext: ByteArray,
+        passphrase: String,
+        salt: ByteArray,
+        nonce: ByteArray,
+    ): ByteArray?
+
+    @JvmStatic
+    external fun nativeDecryptBackup(blob: ByteArray, passphrase: String): ByteArray?
+
+    @JvmStatic
+    external fun nativeIsEncryptedBackup(blob: ByteArray): Boolean
+
     fun versionOrNull(): String? = if (loaded) runCatching { nativeVersion() }.getOrNull() else null
 
     fun normalizeDigitsOrNull(input: String): String? =
@@ -100,4 +152,59 @@ object LpmsRustCore {
 
     fun formatTokenLimitOrNull(limit: Long): String? =
         if (loaded) runCatching { nativeFormatTokenLimit(limit) }.getOrNull() else null
+
+    fun limitationPresetsJsonOrNull(): String? =
+        if (loaded) runCatching { nativeLimitationPresetsJson() }.getOrNull() else null
+
+    fun calculateLimitationJsonOrNull(
+        presetId: String,
+        startIso: String,
+        todayIso: String,
+        excludedDays: Long,
+        fallbackYear: Int,
+    ): String? = if (loaded) {
+        runCatching { nativeCalculateLimitationJson(presetId, startIso, todayIso, excludedDays, fallbackYear) }.getOrNull()
+    } else {
+        null
+    }
+
+    fun searchLawMappingsJsonOrNull(query: String, familyFilter: String): String? =
+        if (loaded) runCatching { nativeSearchLawMappingsJson(query, familyFilter) }.getOrNull() else null
+
+    fun parseCourtOrderJsonOrNull(rawText: String): String? =
+        if (loaded) runCatching { nativeParseCourtOrderJson(rawText) }.getOrNull() else null
+
+    fun checkConflictsJsonOrNull(queryName: String, queryPhone: String, candidatesTsv: String): String? =
+        if (loaded) runCatching { nativeCheckConflictsJson(queryName, queryPhone, candidatesTsv) }.getOrNull() else null
+
+    fun buildWhatsAppMessageOrNull(
+        templateId: String,
+        lang: String,
+        clientName: String,
+        caseNumber: String,
+        court: String,
+        hearingDate: String,
+        stage: String,
+        amountDue: String,
+        advocateName: String,
+    ): String? = if (loaded) {
+        runCatching {
+            nativeBuildWhatsAppMessage(templateId, lang, clientName, caseNumber, court, hearingDate, stage, amountDue, advocateName)
+        }.getOrNull()
+    } else {
+        null
+    }
+
+    fun encryptBackupOrNull(plaintext: ByteArray, passphrase: String, salt: ByteArray, nonce: ByteArray): ByteArray? =
+        if (loaded) runCatching { nativeEncryptBackup(plaintext, passphrase, salt, nonce) }.getOrNull() else null
+
+    fun decryptBackupOrNull(blob: ByteArray, passphrase: String): ByteArray? =
+        if (loaded) runCatching { nativeDecryptBackup(blob, passphrase) }.getOrNull() else null
+
+    fun isEncryptedBackup(blob: ByteArray): Boolean =
+        if (loaded) {
+            runCatching { nativeIsEncryptedBackup(blob) }.getOrDefault(false)
+        } else {
+            blob.size >= 72 && String(blob, 0, 8, Charsets.US_ASCII) == "LPMSENC1"
+        }
 }
