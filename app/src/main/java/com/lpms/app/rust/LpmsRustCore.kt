@@ -270,6 +270,76 @@ object LpmsRustCore {
     @JvmStatic
     external fun nativeSearchLimitationScheduleJson(query: String, category: String): String
 
+    @JvmStatic
+    external fun nativeAnalyzePortfolioJson(casesTsv: String, todayIso: String): String
+
+    @JvmStatic
+    external fun nativeParseCaseNumberJson(raw: String): String
+
+    @JvmStatic
+    external fun nativeExpandCourtAbbrJson(input: String): String
+
+    @JvmStatic
+    external fun nativeBuildHighlightedSnippetJson(text: String, query: String, windowChars: Int): String
+
+    @JvmStatic
+    external fun nativeRankCandidatesJson(query: String, candidatesTsv: String, limit: Int): String
+
+    @JvmStatic
+    external fun nativeTsvToSafeCsv(tsv: String): String
+
+    @JvmStatic
+    external fun nativeCountWorkingDaysJson(startIso: String, endIso: String, holidaysCsv: String): String
+
+    @JvmStatic
+    external fun nativeAddWorkingDaysIso(startIso: String, workingDays: Long, holidaysCsv: String): String
+
+    @JvmStatic
+    external fun nativeMonthGridJson(year: Int, monthZeroBased: Int): String
+
+    @JvmStatic
+    external fun nativeMarkdownToWhatsApp(markdown: String): String
+
+    @JvmStatic
+    external fun nativeMarkdownToSafeHtml(markdown: String): String
+
+    @JvmStatic
+    external fun nativeBuildAdvocateVCard(
+        fullName: String,
+        designation: String,
+        mobile: String,
+        altMobile: String,
+        email: String,
+        website: String,
+        officeAddress: String,
+        barNo: String,
+        maxBytes: Int,
+    ): String
+
+    @JvmStatic
+    external fun nativeFilterAndSortCasesJson(
+        casesTsv: String,
+        query: String,
+        statusFilter: String,
+        typeFilter: String,
+        sortBy: String,
+    ): String
+
+    @JvmStatic
+    external fun nativeSearchBnssProceduresJson(query: String): String
+
+    @JvmStatic
+    external fun nativeSearchBsaEvidenceJson(query: String): String
+
+    @JvmStatic
+    external fun nativeGetS63Checklist(): String
+
+    @JvmStatic
+    external fun nativeSearchLandmarksJson(query: String, topicFilter: String): String
+
+    @JvmStatic
+    external fun nativeSearchFamilyPropertyActsJson(query: String): String
+
     fun versionOrNull(): String? = if (loaded) runCatching { nativeVersion() }.getOrNull() else null
 
     fun normalizeDigitsOrNull(input: String): String? =
@@ -526,4 +596,84 @@ object LpmsRustCore {
 
     fun searchLimitationScheduleJsonOrNull(query: String, category: String): String? =
         if (loaded) runCatching { nativeSearchLimitationScheduleJson(query, category) }.getOrNull() else null
+
+    fun analyzePortfolioJsonOrNull(casesTsv: String, todayIso: String): String? =
+        if (loaded) runCatching { nativeAnalyzePortfolioJson(casesTsv, todayIso) }.getOrNull() else null
+
+    fun parseCaseNumberJsonOrNull(raw: String): String? =
+        if (loaded) runCatching { nativeParseCaseNumberJson(raw) }.getOrNull() else null
+
+    fun expandCourtAbbrJsonOrNull(input: String): String? =
+        if (loaded) runCatching { nativeExpandCourtAbbrJson(input) }.getOrNull() else null
+
+    fun buildHighlightedSnippetJsonOrNull(text: String, query: String, windowChars: Int = 220): String? =
+        if (loaded) runCatching { nativeBuildHighlightedSnippetJson(text, query, windowChars) }.getOrNull() else null
+
+    fun rankCandidatesJsonOrNull(query: String, candidatesTsv: String, limit: Int = 20): String? =
+        if (loaded) runCatching { nativeRankCandidatesJson(query, candidatesTsv, limit) }.getOrNull() else null
+
+    fun tsvToSafeCsvOrNull(tsv: String): String? =
+        if (loaded) runCatching { nativeTsvToSafeCsv(tsv) }.getOrNull() else null
+
+    fun countWorkingDaysJsonOrNull(startIso: String, endIso: String, holidaysCsv: String = ""): String? =
+        if (loaded) runCatching { nativeCountWorkingDaysJson(startIso, endIso, holidaysCsv) }.getOrNull() else null
+
+    fun addWorkingDaysIsoOrNull(startIso: String, workingDays: Long, holidaysCsv: String = ""): String? =
+        if (loaded) runCatching { nativeAddWorkingDaysIso(startIso, workingDays, holidaysCsv) }.getOrNull() else null
+
+    fun monthGridJsonOrNull(year: Int, monthZeroBased: Int): String? =
+        if (loaded) runCatching { nativeMonthGridJson(year, monthZeroBased) }.getOrNull() else null
+
+    fun markdownToWhatsAppOrNull(markdown: String): String? =
+        if (loaded) runCatching { nativeMarkdownToWhatsApp(markdown) }.getOrNull() else null
+
+    fun markdownToSafeHtmlOrNull(markdown: String): String? =
+        if (loaded) runCatching { nativeMarkdownToSafeHtml(markdown) }.getOrNull() else null
+
+    fun buildAdvocateVCardOrNull(
+        fullName: String,
+        designation: String,
+        mobile: String,
+        altMobile: String,
+        email: String,
+        website: String,
+        officeAddress: String,
+        barNo: String,
+        maxBytes: Int = 1200,
+    ): String? = if (loaded) {
+        runCatching {
+            nativeBuildAdvocateVCard(
+                fullName, designation, mobile, altMobile, email, website, officeAddress, barNo, maxBytes,
+            )
+        }.getOrNull()
+    } else {
+        null
+    }
+
+    fun filterAndSortCasesJsonOrNull(
+        casesTsv: String,
+        query: String,
+        statusFilter: String,
+        typeFilter: String,
+        sortBy: String,
+    ): String? = if (loaded) {
+        runCatching { nativeFilterAndSortCasesJson(casesTsv, query, statusFilter, typeFilter, sortBy) }.getOrNull()
+    } else {
+        null
+    }
+
+    fun searchBnssProceduresJsonOrNull(query: String): String? =
+        if (loaded) runCatching { nativeSearchBnssProceduresJson(query) }.getOrNull() else null
+
+    fun searchBsaEvidenceJsonOrNull(query: String): String? =
+        if (loaded) runCatching { nativeSearchBsaEvidenceJson(query) }.getOrNull() else null
+
+    fun getS63ChecklistOrNull(): String? =
+        if (loaded) runCatching { nativeGetS63Checklist() }.getOrNull() else null
+
+    fun searchLandmarksJsonOrNull(query: String, topicFilter: String = "all"): String? =
+        if (loaded) runCatching { nativeSearchLandmarksJson(query, topicFilter) }.getOrNull() else null
+
+    fun searchFamilyPropertyActsJsonOrNull(query: String): String? =
+        if (loaded) runCatching { nativeSearchFamilyPropertyActsJson(query) }.getOrNull() else null
 }

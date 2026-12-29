@@ -372,14 +372,27 @@ internal fun FeeAnalyticsTab() {
     var due by remember { mutableStateOf(0L) }
     var overdue by remember { mutableStateOf<List<OverdueRow>>(emptyList()) }
     var monthly by remember { mutableStateOf<List<MonthColRow>>(emptyList()) }
+    var portfolioTotal by remember { mutableStateOf(0) }
+    var portfolioActive by remember { mutableStateOf(0) }
+    var portfolioDisposed by remember { mutableStateOf(0) }
+    var portfolioDisposalRate by remember { mutableStateOf(0.0) }
+    var portfolioAvgDays by remember { mutableStateOf(0L) }
+    var portfolioUpcoming7 by remember { mutableStateOf(0) }
+    var portfolioUpcoming30 by remember { mutableStateOf(0) }
+    var portfolioStale by remember { mutableStateOf(0) }
+    var portfolioExportTsv by remember { mutableStateOf("") }
+    var csvCopied by remember { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
             val db = LpmsDatabase.getInstance(context)
-            val cases = db.caseDao().getAllCasesOnce().associateBy { it.id }
+            val allCases = db.caseDao().getAllCasesOnce()
+            val cases = allCases.associateBy { it.id }
             val clients = db.clientDao().getAllClientsOnce().associateBy { it.id }
             val fees = db.feeDao().getAllOnce()
+            val hearingsByCase = db.diaryDao().getAllHearingsOnce().groupBy { it.caseId }
+            val today = DiaryDate.today()
             val tsv = buildString {
                 fees.forEach { f ->
                     val cs = cases[f.caseId]
@@ -391,6 +404,40 @@ internal fun FeeAnalyticsTab() {
                     append(f.amountRupees).append('\t')
                     append(f.date).append('\n')
                 }
+            }
+            val portfolioTsv = buildString {
+                allCases.forEach { cs ->
+                    val nextHearing = hearingsByCase[cs.id]
+                        .orEmpty()
+                        .mapNotNull { it.nextDate?.takeIf(String::isNotBlank) ?: it.date.takeIf(String::isNotBlank) }
+                        .filter { it >= today }
+                        .minOrNull()
+                        .orEmpty()
+                    append(cs.id).append('\t')
+                    append(cs.caseNumber.replace('\t', ' ')).append('\t')
+                    append(cs.court.replace('\t', ' ')).append('\t')
+                    append(cs.caseType.replace('\t', ' ')).append('\t')
+                    append(cs.status.replace('\t', ' ')).append('\t')
+                    append(cs.filingDate.orEmpty()).append('\t')
+                    append(cs.disposalDate.orEmpty()).append('\t')
+                    append(nextHearing).append('\n')
+                }
+            }
+            portfolioExportTsv = buildString {
+                append("Case ID\tCase Number\tCourt\tType\tStatus\tFiling Date\tDisposal Date\tNext Hearing\n")
+                append(portfolioTsv)
+            }
+            val rawPortfolio = LpmsRustCore.analyzePortfolioJsonOrNull(portfolioTsv, today).orEmpty()
+            runCatching {
+                val p = JSONObject(rawPortfolio)
+                portfolioTotal = p.optInt("totalCases")
+                portfolioActive = p.optInt("activeCases")
+                portfolioDisposed = p.optInt("disposedCases")
+                portfolioDisposalRate = p.optDouble("disposalRatePct")
+                portfolioAvgDays = p.optLong("avgDisposalDays")
+                portfolioUpcoming7 = p.optInt("upcoming7Days")
+                portfolioUpcoming30 = p.optInt("upcoming30Days")
+                portfolioStale = p.optInt("staleCount")
             }
             val raw = LpmsRustCore.analyzeFeesJsonOrNull(tsv).orEmpty()
             runCatching {
@@ -426,6 +473,31 @@ internal fun FeeAnalyticsTab() {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        item(key = "portfolio_totals") {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Case Portfolio Analytics (Rust Engine)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text("Total: $portfolioTotal  ·  Active: $portfolioActive  ·  Disposed: $portfolioDisposed")
+                    Text("Disposal Rate: ${"%.1f".format(portfolioDisposalRate)}%  ·  Avg Disposal: ${portfolioAvgDays}d")
+                    Text("Upcoming: $portfolioUpcoming7 (7d) / $portfolioUpcoming30 (30d)  ·  Stale Active: $portfolioStale")
+                    Spacer(Modifier.height(4.dp))
+                    Button(
+                        enabled = loaded && portfolioTotal > 0,
+                        onClick = {
+                            val csv = LpmsRustCore.tsvToSafeCsvOrNull(portfolioExportTsv) ?: portfolioExportTsv
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("LPMS Portfolio CSV", csv))
+                            csvCopied = true
+                        },
+                    ) {
+                        Text(if (csvCopied) "Safe CSV Copied" else "Copy Safe CSV Export")
+                    }
+                }
+            }
+        }
         item(key = "fee_totals") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
